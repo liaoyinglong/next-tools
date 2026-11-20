@@ -117,7 +117,7 @@ import { numbro } from '@dune2/tools/numbro';
 
 const price = numbro(123.456);
 price.format({ mantissa: 2 }); // "123.46"
-price.formatCurrency({ symbol: '$' }); // "$123.46"
+price.format({ prefix: '$', mantissa: 2 }); // "$123.46"
 ```
 
 ### Shared

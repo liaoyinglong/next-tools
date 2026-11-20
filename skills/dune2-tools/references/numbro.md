@@ -54,10 +54,14 @@ This is useful for K/M/B/T-style display. Reuse existing application conventions
 
 ## Currency formatting
 
-Use the library's currency formatting helpers rather than combining `toFixed`, string concatenation, and custom separators at each call site.
+`Numbro` does not provide a separate `formatCurrency` method. Use `format()` with `prefix` or `suffix` rather than combining `toFixed`, string concatenation, and custom separators at each call site.
 
 ```ts
-numbro(123.456).formatCurrency({ symbol: '$' });
+numbro(123.456).format({
+  prefix: '$',
+  thousandSeparated: true,
+  mantissa: 2,
+});
 ```
 
 Keep presentation currency rules separate from exchange-rate or accounting logic when the application already has domain-specific helpers.

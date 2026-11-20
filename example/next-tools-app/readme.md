@@ -24,6 +24,6 @@ pnpm --filter next-tools-app typecheck
 
 ## 集成要点
 
-1. **`transpilePackages`**：`@dune2/tools` 直接发布 TS 源码（`exports` 指向 `.ts`/`.tsx`），所以 `next.config.ts` 里必须写 `transpilePackages: ['@dune2/tools']`，否则 `node_modules` 下的 TS 不会被编译。
+1. **构建产物**：`@dune2/tools` 已改为发布构建后的 `dist` 产物，消费方无需再为编译其 TS 源码而配置 `transpilePackages`。
 2. **注册 requestFn**：`RequestBuilder` 不绑定 http 客户端，需要在客户端初始化时调用一次 `RequestBuilder.setRequestFn(...)`，见 `app/providers.tsx`。
 3. **SSR 与 localStorage**：`storage.*.useValue()` 在服务端返回默认值，本地存储的值在 `useEffect` 里回填 store，避免水合结果不一致。

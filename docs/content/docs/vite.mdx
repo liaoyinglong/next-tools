@@ -1,0 +1,75 @@
+---
+title: Vite 插件
+description: '@dune2/vite 编译期插件，按 consumer 环境保留 createIsomorphicFn / createServerOnlyFn / createClientOnlyFn 目标分支'
+---
+
+# Vite 插件
+
+`@dune2/vite` 是面向 Vite 的编译期插件，基于 [ast-grep](https://ast-grep.github.io/) 在构建时按 `consumer`（默认 `server`）保留 `createIsomorphicFn`、`createServerOnlyFn`、`createClientOnlyFn` 的目标分支，缺失或非目标分支会替换为 `() => {}` 或抛错函数。
+
+## 安装
+
+```bash
+pnpm add -D @dune2/vite
+pnpm add vite   # peer dependency（^8.0.0）
+```
+
+## 快速开始
+
+在 `vite.config.ts` 注册插件（内置 `enforce: 'pre'`，会优先执行）：
+
+```ts
+import { defineConfig } from 'vite';
+import { dune2Vite } from '@dune2/vite';
+
+export default defineConfig({
+  plugins: [dune2Vite()],
+});
+```
+
+## 转换规则
+
+`consumer` 控制保留分支，默认值为 `server`。
+
+| 源码                                       | `consumer: 'server'` | `consumer: 'client'` |
+| ------------------------------------------ | -------------------- | -------------------- |
+| `createIsomorphicFn().server(s).client(c)` | `s`                  | `c`                  |
+| `createIsomorphicFn().client(c).server(s)` | `s`                  | `c`                  |
+| `createIsomorphicFn().server(s)`           | `s`                  | `() => {}`           |
+| `createIsomorphicFn().client(c)`           | `() => {}`           | `c`                  |
+| `createIsomorphicFn()`                     | `() => {}`           | `() => {}`           |
+| `createServerOnlyFn(f)`                    | `f`                  | 抛错函数             |
+| `createClientOnlyFn(f)`                    | 抛错函数             | `f`                  |
+
+## 配置选项
+
+```ts
+interface Dune2ViteOptions {
+  /** 参与扫描的文件路径正则，默认 /\.[mc]?[jt]sx?$/ */
+  include?: RegExp;
+  /** 选择保留的分支，默认 'server' */
+  consumer?: 'server' | 'client';
+}
+
+type Dune2ViteOptionsFactory = (
+  environment: Dune2ViteEnvironment,
+) => Dune2ViteOptions | false | null | undefined;
+```
+
+支持静态配置与按环境动态配置（`Dune2ViteOptionsFactory` 基于 `plugin.applyToEnvironment` 分发；返回 `false | null | undefined` 会在当前环境停用插件）：
+
+```ts
+dune2Vite((environment) => {
+  if (environment.config.consumer === 'server') {
+    return { consumer: 'server' };
+  }
+  if (environment.config.consumer === 'client') {
+    return { consumer: 'client' };
+  }
+  return false;
+});
+```
+
+## 高级用法
+
+包内同时导出 `createIsomorphicFnTransform`、`createServerOnlyFnTransform`、`createClientOnlyFnTransform` 与 `compileTransform`，便于在测试或自定义工具链中复用。完整示例与开发说明见 [packages/vite/readme.md](https://github.com/liaoyinglong/next-tools/blob/develop/packages/vite/readme.md)。

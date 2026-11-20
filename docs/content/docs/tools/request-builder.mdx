@@ -14,7 +14,6 @@ description: 基于 TanStack Query 封装的类型安全 API 请求构建器
 - 📦 **灵活配置**: 支持多种请求配置和自定义选项
 - 🔄 **自动重试**: 内置错误处理和重试机制
 - 🎯 **路径参数**: 自动处理 URL 路径参数替换
-- 📊 **分页支持**: 内置无限滚动分页功能
 - 🛠️ **可扩展**: 支持自定义请求函数和查询客户端
 
 ## 基本用法
@@ -162,7 +161,7 @@ function UserProfile({ userId }: { userId: string }) {
 ### 手动获取数据
 
 ```tsx
-// 手动获取数据（绕过缓存）
+// 按缓存策略获取数据（未缓存或已过期时触发请求）
 const freshData = await userApi.fetchQuery({ page: 1, limit: 10 });
 
 // 确保数据存在（如果缓存中没有则获取）
@@ -517,6 +516,7 @@ interface RequestBuilderOptions<Req, Res> {
   requestFn?: (config: RequestConfig) => Promise<Res>;
   meta?: Record<string, any>;
   useQueryOptions?: Partial<UseQueryOptions<Res>>;
+  useSuspenseQueryOptions?: Partial<UseSuspenseQueryOptions<Res>>;
   useMutationOptions?: Partial<UseMutationOptions<Res, unknown, Req>>;
 }
 ```
@@ -590,14 +590,11 @@ function UserList() {
     {
       retry: 3,
       retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
-      onError: (error) => {
-        console.error('Failed to fetch users:', error);
-        // 可以在这里显示错误通知
-      },
     },
   );
 
   if (error) {
+    // 可以在这里显示错误通知；全局错误处理也可统一放在 RequestBuilder.setRequestFn 中
     return <div>Error: {error.message}</div>;
   }
 
@@ -614,7 +611,7 @@ const userApi = new RequestBuilder({
   method: 'get',
   useQueryOptions: {
     staleTime: 1000 * 60 * 5, // 5分钟内不重新获取
-    cacheTime: 1000 * 60 * 30, // 30分钟后从缓存中移除
+    gcTime: 1000 * 60 * 30, // 30分钟后从缓存中移除
   },
 });
 

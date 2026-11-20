@@ -19,7 +19,7 @@ pnpm add -D @dune2/vite
 pnpm add vite   # peer dependency，需由项目自行安装
 ```
 
-支持的 Vite 版本：`^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0`（见 `package.json` 的 `peerDependencies`）。
+支持的 Vite 版本：`^8.0.0`（见 `package.json` 的 `peerDependencies`）。
 
 ## 快速开始
 

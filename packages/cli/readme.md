@@ -31,10 +31,10 @@ Commands:
 从 Swagger/OpenAPI 规范生成 API 请求代码，包括：
 
 - 自动生成 TypeScript 类型定义
-- 支持 URL 路径参数处理
-- 生成请求构造器
-- 支持响应类型推断
-- 自动格式化生成的代码
+- 生成基于 `@dune2/tools/rq` `RequestBuilder` 的请求构造器（按默认规则自动处理参数，非默认位置或混合参数时生成 `toRequest`）
+- 按需生成顶层 `ReqEnums` / `ResEnums` 常量（`enableEnums`）、字符串枚举全大写转换（`uppercaseEnums`）与 `number | string` 兼容（`compatibleNumberString`）
+- 支持响应 schema 转换与 `oneOf` / `anyOf` 分支解包
+- 默认使用 `oxfmt` 自动格式化生成代码（可通过 `codeFormatterCmd` 自定义）
 
 #### `dune init`
 
@@ -60,4 +60,6 @@ export default defineConfig({
 
 工具会在项目根目录查找 `dune.config.ts` 配置文件，支持：
 
-- API 配置：Swagger 文档路径、输出目录等
+- API 配置：Swagger 文档路径、输出目录、响应转换、URL 转换、`enableEnums` / `uppercaseEnums` / `compatibleNumberString`、代码格式化命令等
+
+完整配置说明见 [docs/content/docs/cli.mdx](../../docs/content/docs/cli.mdx)。

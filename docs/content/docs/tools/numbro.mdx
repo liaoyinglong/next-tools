@@ -401,11 +401,9 @@ const complex = numbro(100)
 
 ```tsx
 // ✅ 重用配置对象
-const currencyConfig = { locale: 'zh', mantissa: 2 };
+const currencyConfig = { prefix: '$', thousandSeparated: true, mantissa: 2 };
 const prices = [99.99, 149.5, 29.99];
-const formatted = prices.map((price) =>
-  numbro(price).formatCurrency(currencyConfig),
-);
+const formatted = prices.map((price) => numbro(price).format(currencyConfig));
 
 // ✅ 全局配置减少重复
 Numbro.setDefaultFormat({ thousandSeparated: true, mantissa: 2 });

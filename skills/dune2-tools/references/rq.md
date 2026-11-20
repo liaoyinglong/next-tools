@@ -27,11 +27,22 @@ interface User {
 const userApi = new RequestBuilder<UserParams, User>({
   url: '/api/users/{id}',
   method: 'get',
-  urlPathParams: ['id'],
 });
 ```
 
-For `get`, `head`, and `options`, `request(params)` sends remaining values as query params. For other methods it sends them as request data/body. Entries in `urlPathParams` are removed from params/data and substituted into `{name}` placeholders.
+Without `toRequest`, `RequestBuilder` extracts `{name}` placeholders from `url` into path params automatically, then sends remaining fields as query params for `get` / `head` / `options` or as body for other methods. When an endpoint needs mixed `path` / `query` / `body` or non-GET query params, configure `toRequest`:
+
+```ts
+const createOrderApi = new RequestBuilder<CreateOrderParams, Order>({
+  url: '/shops/{shopId}/orders',
+  method: 'post',
+  toRequest: ({ shopId, dryRun, ...body }) => ({
+    path: { shopId },
+    query: { dryRun },
+    body,
+  }),
+});
+```
 
 ### Prefer the builder's React hooks
 
@@ -123,12 +134,6 @@ userApi.resFields;
 ```
 
 Use them for table, form, filter, and configuration field names instead of duplicating string literals when appropriate.
-
-### Infinite query
-
-`useInfiniteQuery` is available for page-based endpoints. Its built-in behavior reads `pageSize`, advances `pageNum`, flattens page `result` arrays into `data`, and keeps the original InfiniteData in `rawData`.
-
-If an endpoint uses a substantially different pagination contract, do not force it into this helper.
 
 ## createApi
 

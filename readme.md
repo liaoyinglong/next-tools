@@ -16,6 +16,10 @@ Command line interface for development tools.
 
 React utility library with common tools and components.
 
+### [@dune2/vite](./packages/vite)
+
+Vite plugin for compile-time isomorphic function branch elimination (`createIsomorphicFn` / `createServerOnlyFn` / `createClientOnlyFn`).
+
 ## Development
 
 This project uses pnpm workspaces and Turborepo for monorepo task orchestration.

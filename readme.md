@@ -48,7 +48,6 @@ pnpm run test
 
 ## Examples
 
-- [example/next-tools-app](./example/next-tools-app) — 可运行的 Next.js 示例，演示 `@dune2/tools` 的 store / storage / rq
 - [example/cli-api-gen](./example/cli-api-gen) — `@dune2/cli` 的本地演练目录（需要自己放入 swagger 文件）
 
 ## Documentation

@@ -10,7 +10,7 @@ pnpm workspaces + Turborepo monorepo（`@dune2` scope）：
 - `@dune2/vite` — Vite 插件（ast-grep 变换）
 - `@dune2/test-utils` — 内部共享的 fixture 测试运行器（private，不发布）
 - `docs` — Vite + TanStack Start + Fumadocs 文档站
-- `example/*` — 可运行示例（Next.js app、CLI 演练目录）
+- `example/*` — 可运行示例（CLI 演练目录）
 
 没有数据库、Docker 或外部服务依赖。测试都是自包含的 Vitest 单元测试。
 

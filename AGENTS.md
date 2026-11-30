@@ -29,7 +29,7 @@ pnpm workspaces + Turborepo monorepo（`@dune2` scope）：
 
 ## Gotchas
 
-- **Node.js v24** 是必需的（见 `.nvmrc`）。先 `nvm use 24`。
+- **Node.js v26** 是必需的（见 `.nvmrc`）。先 `nvm use 26`。
 - **test 依赖 build**：`turbo.json` 里 `test` 任务声明了 `dependsOn: ["build"]`，所以 `pnpm run test` 会自动先构建。
 - **换行符**：仓库有 `.gitattributes` 强制 `eol=lf`。Windows 上不要开启 `core.autocrlf=input` 之外的例外设置，否则 `format:check` 会整仓库报错。
 - **临时文件放 `.local/`**：一次性脚本、探测文件、试验产物都放这里（已 gitignore），不要污染仓库根目录。

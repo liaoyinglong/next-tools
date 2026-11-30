@@ -85,19 +85,19 @@
   "dependencies": {
     "bignumber.js": "^11.1.5",
     "es-toolkit": "catalog:",
-    "js-cookie": "^3.0.5",
-    "store2": "^2.14.3"
+    "js-cookie": "^3.0.8",
+    "store2": "^2.14.4"
   },
   "devDependencies": {
-    "@tanstack/react-query": "^5.102.0",
-    "@testing-library/react": "^16.3.2",
+    "@tanstack/react-query": "^5.108.4",
+    "@testing-library/react": "^16.3.3",
     "@types/js-cookie": "3.0.6",
-    "@types/react": "^19.2.13",
-    "happy-dom": "^20.5.3",
-    "immer": "^11.2.9",
+    "@types/react": "^19.3.3",
+    "happy-dom": "^20.14.6",
+    "immer": "^11.2.13",
     "react": "catalog:",
     "tsdown": "catalog:",
-    "valtio": "^2.3.0"
+    "valtio": "^2.3.2"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.102.0",

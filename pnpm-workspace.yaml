@@ -8,16 +8,16 @@ allowBuilds:
   sharp: true
 catalog:
   '@types/debug': ^4.1.13
-  '@types/node': ^25.9.12
+  '@types/node': ^26.6.11
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   es-toolkit: ^1.53.2
-  oxfmt: ^0.67.0
+  oxfmt: ^0.80.0
   react: ^19.3.1
   react-dom: ^19.3.1
   tsdown: ^0.23.7
   typescript: ^7.0.2
   vite: ^8.4.0
-  vitest: 5.0.0
+  vitest: ^5.1.2
 # 依赖发布满 1 天后再安装，降低供应链投毒风险。
 minimumReleaseAge: 1440

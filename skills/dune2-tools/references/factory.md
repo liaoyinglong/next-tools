@@ -6,8 +6,8 @@ Use this reference for React Context factories, prop adapters/defaults, and type
 
 ```ts
 import { createStateContext } from '@dune2/tools/factory/createStateContext';
-import { mapProps } from '@dune2/tools/factory/mapProps';
 import { fieldsMap, type FieldsMap } from '@dune2/tools/factory/fieldsMap';
+import { mapProps } from '@dune2/tools/factory/mapProps';
 ```
 
 ## createStateContext

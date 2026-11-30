@@ -26,8 +26,8 @@ pnpm add vite   # peer dependency，需由项目自行安装
 在 `vite.config.ts` 注册插件（`enforce: 'pre'`，会优先执行）：
 
 ```ts
-import { defineConfig } from 'vite';
 import { dune2Vite } from '@dune2/vite';
+import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [dune2Vite()],

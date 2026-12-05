@@ -1,5 +1,4 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
-import { createServerFn } from '@tanstack/react-start';
 import browserCollections from 'collections/browser';
 import { useFumadocsLoader } from 'fumadocs-core/source/client';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
@@ -43,8 +42,8 @@ function getCanonicalUrl(pathname: string) {
 export const Route = createFileRoute('/docs/$')({
   component: Page,
   loader: async ({ params }) => {
-    const slugs = params._splat?.split('/') ?? [];
-    const data = await serverLoader({ data: slugs });
+    const slugs = params._splat?.split('/').filter(Boolean) ?? [];
+    const data = await loadDocsPage(slugs);
     await clientLoader.preload(data.path);
     return data;
   },
@@ -70,22 +69,18 @@ export const Route = createFileRoute('/docs/$')({
   },
 });
 
-const serverLoader = createServerFn({
-  method: 'GET',
-})
-  .validator((slugs: string[]) => slugs)
-  .handler(async ({ data: slugs }) => {
-    const page = source.getPage(slugs);
-    if (!page) throw notFound();
+async function loadDocsPage(slugs: string[]) {
+  const page = source.getPage(slugs);
+  if (!page) throw notFound();
 
-    const meta = getPageMeta(page.data);
-    return {
-      path: page.path,
-      pageTree: await source.serializePageTree(source.getPageTree()),
-      title: meta.title,
-      description: meta.description,
-    };
-  });
+  const meta = getPageMeta(page.data);
+  return {
+    path: page.path,
+    pageTree: await source.serializePageTree(source.getPageTree()),
+    title: meta.title,
+    description: meta.description,
+  };
+}
 
 const clientLoader = browserCollections.docs.createClientLoader({
   component({ toc, frontmatter, default: MDX }, _props: undefined) {

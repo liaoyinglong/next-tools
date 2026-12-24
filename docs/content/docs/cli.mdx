@@ -184,6 +184,12 @@ export default defineConfig({
 - **默认值**: `false`
 - **描述**: 是否将 `number` / `integer` 字段兼容为 `number | string`（用于防止大整数精度丢失或兼容表单字符串输入）。传 `{ req: true }` 可仅放宽请求侧。注：不处理数字枚举。
 
+#### `extractSharedTypes`
+
+- **类型**: `boolean`
+- **默认值**: `false`
+- **描述**: 是否将接口实际引用的 OpenAPI `$ref` schema（`components.schemas` / `definitions`）及其传递依赖抽离到输出目录的 `shared.ts` 中，各接口文件通过 `import type` 复用，减少重复类型定义。仅在 `enableTs` 为 `true` 时生效。开启时，`uppercaseEnums` 和 `compatibleNumberString` 必须对 `req` 与 `res` 保持一致（传 `boolean` 或让 `req`、`res` 相同），否则会报错提示。`enableEnums` 不受此限制。
+
 #### `RequestBuilderImportPath`
 
 - **类型**: `string`

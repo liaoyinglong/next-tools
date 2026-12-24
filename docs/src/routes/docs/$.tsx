@@ -1,5 +1,4 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
-import browserCollections from 'collections/browser';
 import { useFumadocsLoader } from 'fumadocs-core/source/client';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import {
@@ -8,10 +7,10 @@ import {
   DocsPage,
   DocsTitle,
 } from 'fumadocs-ui/layouts/docs/page';
-import { Suspense } from 'react';
+import { Suspense, use } from 'react';
 import { mdxComponents } from '@/components/mdx';
 import { baseOptions, sidebarOptions } from '@/lib/layout.shared';
-import { source } from '@/lib/source';
+import { docs, source } from '@/lib/source';
 
 const defaultDescription =
   'Dune Tools 文档，覆盖 @dune2/tools、@dune2/cli 和 @dune2/babel 的用法。';
@@ -44,7 +43,7 @@ export const Route = createFileRoute('/docs/$')({
   loader: async ({ params }) => {
     const slugs = params._splat?.split('/').filter(Boolean) ?? [];
     const data = await loadDocsPage(slugs);
-    await clientLoader.preload(data.path);
+    await docs.client().getPage(data.path)?.preload();
     return data;
   },
   head: ({ loaderData }) => {
@@ -82,19 +81,28 @@ async function loadDocsPage(slugs: string[]) {
   };
 }
 
-const clientLoader = browserCollections.docs.createClientLoader({
-  component({ toc, frontmatter, default: MDX }, _props: undefined) {
-    return (
-      <DocsPage toc={toc}>
-        <DocsTitle>{frontmatter.title}</DocsTitle>
-        <DocsDescription>{frontmatter.description}</DocsDescription>
-        <DocsBody>
-          <MDX components={mdxComponents} />
-        </DocsBody>
-      </DocsPage>
-    );
-  },
-});
+function DocsContent({
+  path,
+  title,
+  description,
+}: {
+  path: string;
+  title: string;
+  description: string;
+}) {
+  const entry = docs.client().getPage(path);
+  if (!entry) return null;
+  const { toc, body: MDX } = use(entry.load());
+  return (
+    <DocsPage toc={toc}>
+      <DocsTitle>{title}</DocsTitle>
+      <DocsDescription>{description}</DocsDescription>
+      <DocsBody>
+        <MDX components={mdxComponents} />
+      </DocsBody>
+    </DocsPage>
+  );
+}
 
 function Page() {
   const data = useFumadocsLoader(Route.useLoaderData());
@@ -105,7 +113,13 @@ function Page() {
       tree={data.pageTree}
       sidebar={sidebarOptions}
     >
-      <Suspense>{clientLoader.useContent(data.path)}</Suspense>
+      <Suspense>
+        <DocsContent
+          path={data.path}
+          title={data.title}
+          description={data.description}
+        />
+      </Suspense>
     </DocsLayout>
   );
 }

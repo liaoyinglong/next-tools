@@ -28,17 +28,17 @@
     "check:publint": "pnpm -r --filter \"./packages/*\" exec publint"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "0.18.5",
-    "@changesets/cli": "^3.1.0",
+    "@arethetypeswrong/cli": "0.18.6",
+    "@changesets/cli": "^3.2.0",
     "@testing-library/react": "^16.3.3",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "happy-dom": "^21.0.4",
-    "lefthook": "^2.2.4",
+    "lefthook": "^2.3.3",
     "oxfmt": "catalog:",
-    "oxlint": "^1.95.0",
+    "oxlint": "^1.99.0",
     "publint": "^0.3.25",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.17",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

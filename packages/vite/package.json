@@ -37,8 +37,8 @@
     "test:u": "vitest -u"
   },
   "dependencies": {
-    "@ast-grep/napi": "^0.51.3",
-    "magic-string": "^1.4.5"
+    "@ast-grep/napi": "^0.51.4",
+    "magic-string": "^1.5.3"
   },
   "devDependencies": {
     "@dune2/test-utils": "workspace:*",

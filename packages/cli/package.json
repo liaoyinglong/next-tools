@@ -48,12 +48,12 @@
     "enquirer": "^2.4.1",
     "es-toolkit": "catalog:",
     "jiti": "^2.7.0",
-    "p-map": "^7.1.1"
+    "p-map": "^7.1.2"
   },
   "devDependencies": {
     "@types/debug": "catalog:",
     "@types/node": "catalog:",
-    "openapi-types": "^12.1.3",
+    "openapi-types": "^13.1.1",
     "tsdown": "catalog:"
   }
 }

@@ -9,6 +9,12 @@ import { asyncLocalStorage, type SwaggerParseState } from './context';
 import { runCodeFormatter } from './formatter';
 import { parseSwagger } from './parseSwagger';
 import { generateApiRequestCode } from './requestCode';
+import {
+  createSharedTypesRegistry,
+  generateSharedTypesCode,
+  SHARED_TYPES_FILE_NAME,
+  validateSharedTypesConfig,
+} from './sharedTypes';
 
 const log = createLogger('generateApi');
 
@@ -68,10 +74,30 @@ interface GenerateResult {
   skippedCount: number;
 }
 
+export function resolveSharedTypesImportPath(
+  outputDir: string,
+  operationOutputPath: string,
+): string {
+  const sharedFileWithoutExt = path.resolve(
+    outputDir,
+    SHARED_TYPES_FILE_NAME.replace(/\.ts$/, ''),
+  );
+  let relative = path
+    .relative(path.dirname(operationOutputPath), sharedFileWithoutExt)
+    .split(path.sep)
+    .join('/');
+  if (!relative.startsWith('.')) {
+    relative = `./${relative}`;
+  }
+  return relative;
+}
+
 export async function generatePaths(
   apiConfig: ApiConfig,
   state: SwaggerParseState,
 ): Promise<GenerateResult> {
+  validateSharedTypesConfig(apiConfig);
+
   const pathEntries = Object.entries(
     (state.parsed as OpenAPIV3.Document).paths ?? {},
   );
@@ -80,9 +106,19 @@ export async function generatePaths(
     return { hasPaths: false, generatedCount: 0, skippedCount: 0 };
   }
 
+  const shouldExtractSharedTypes = Boolean(
+    apiConfig.extractSharedTypes && apiConfig.enableTs !== false,
+  );
+  const sharedTypesRegistry = shouldExtractSharedTypes
+    ? createSharedTypesRegistry(state.parsed)
+    : undefined;
+  const runState: SwaggerParseState = sharedTypesRegistry
+    ? { ...state, sharedTypesRegistry }
+    : state;
+
   let generatedCount = 0;
   let skippedCount = 0;
-  await asyncLocalStorage.run(state, () =>
+  await asyncLocalStorage.run(runState, () =>
     pMap(
       pathEntries,
       async ([url, pathItemObject]) => {
@@ -103,18 +139,22 @@ export async function generatePaths(
             }
 
             try {
+              const outputPath = resolveOperationOutputPath({
+                outputDir: apiConfig.output!,
+                url,
+                method,
+                enableTs: apiConfig.enableTs,
+              });
+              const sharedTypesImportPath = sharedTypesRegistry
+                ? resolveSharedTypesImportPath(apiConfig.output!, outputPath)
+                : undefined;
               const code = await generateApiRequestCode({
                 url: url,
                 method: method,
                 operationObject: operationObject,
                 pathItemParameters: pathItemObject.parameters,
                 apiConfig,
-              });
-              const outputPath = resolveOperationOutputPath({
-                outputDir: apiConfig.output!,
-                url,
-                method,
-                enableTs: apiConfig.enableTs,
+                sharedTypesImportPath,
               });
               await fs.mkdir(path.dirname(outputPath), {
                 recursive: true,
@@ -143,6 +183,21 @@ export async function generatePaths(
       { concurrency: CODEGEN_CONCURRENCY },
     ),
   );
+
+  if (sharedTypesRegistry) {
+    const sharedCode = generateSharedTypesCode(
+      state.parsed,
+      sharedTypesRegistry,
+      apiConfig,
+    );
+    if (sharedCode) {
+      await fs.mkdir(apiConfig.output!, { recursive: true });
+      await fs.writeFile(
+        path.resolve(apiConfig.output!, SHARED_TYPES_FILE_NAME),
+        sharedCode,
+      );
+    }
+  }
 
   return { hasPaths: true, generatedCount, skippedCount };
 }
@@ -181,6 +236,7 @@ export async function generateApi() {
     log.info('开始初始化输出目录 %s', apiConfig.output);
     const prepareStartedAt = Date.now();
     try {
+      validateSharedTypesConfig(apiConfig);
       const outputDir = resolveOutputDir(cwd, apiConfig.output!);
       await fs.rm(outputDir, { recursive: true, force: true });
       await fs.mkdir(outputDir, { recursive: true });

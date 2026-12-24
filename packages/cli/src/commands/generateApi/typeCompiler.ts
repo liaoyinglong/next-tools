@@ -18,6 +18,10 @@ import {
   uppercaseEnumsDeep,
   widenNumberToStringDeep,
 } from './schema';
+import {
+  replaceSharedRefsWithSentinels,
+  restoreSharedRefSentinels,
+} from './sharedTypes';
 
 const log = createLogger('generateApi');
 
@@ -91,6 +95,7 @@ export async function compileRequestParams(
     return {
       code: `export type Req = ${parsed.body.tsType};`,
       enumsCode: undefined,
+      sharedTypeImports: [] as string[],
     };
   }
 
@@ -158,13 +163,27 @@ export async function compileRequestParams(
 
   let code = '';
   let enumsCode: string | undefined;
+  let sharedTypeImports: string[] = [];
 
   if (finalSchema) {
     const targetSchema = prepareTargetSchema(finalSchema, apiConfig, 'req');
+    const sharedRegistry = store?.sharedTypesRegistry;
     try {
-      code = generate(targetSchema as never, {
-        name: 'Req',
-      });
+      if (sharedRegistry && sharedRegistry.refToTypeName.size > 0) {
+        const replaced = replaceSharedRefsWithSentinels(
+          targetSchema,
+          sharedRegistry,
+        );
+        sharedTypeImports = replaced.importedTypes;
+        code = generate(replaced.schema as never, {
+          name: 'Req',
+        });
+        code = restoreSharedRefSentinels(code, replaced.sentinelToTypeName);
+      } else {
+        code = generate(targetSchema as never, {
+          name: 'Req',
+        });
+      }
       if (hasNonJsonBodySentinel) {
         code = replaceNonJsonSentinels(code);
       }
@@ -198,6 +217,7 @@ export async function compileRequestParams(
   return {
     code: code || 'export type Req = any;',
     enumsCode,
+    sharedTypeImports,
   };
 }
 
@@ -263,13 +283,27 @@ export async function compileResponseParams(
 
   let code = '';
   let enumsCode: string | undefined;
+  let sharedTypeImports: string[] = [];
 
   if (finalSchema) {
     const targetSchema = prepareTargetSchema(finalSchema, apiConfig, 'res');
+    const sharedRegistry = store?.sharedTypesRegistry;
     try {
-      code = generate(targetSchema as never, {
-        name: 'Res',
-      });
+      if (sharedRegistry && sharedRegistry.refToTypeName.size > 0) {
+        const replaced = replaceSharedRefsWithSentinels(
+          targetSchema,
+          sharedRegistry,
+        );
+        sharedTypeImports = replaced.importedTypes;
+        code = generate(replaced.schema as never, {
+          name: 'Res',
+        });
+        code = restoreSharedRefSentinels(code, replaced.sentinelToTypeName);
+      } else {
+        code = generate(targetSchema as never, {
+          name: 'Res',
+        });
+      }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       log.error('转换响应参数类型失败，请检查 %o', {
@@ -289,5 +323,6 @@ export async function compileResponseParams(
   return {
     code: code || 'export type Res = any;',
     enumsCode,
+    sharedTypeImports,
   };
 }

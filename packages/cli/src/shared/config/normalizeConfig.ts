@@ -15,6 +15,7 @@ export function apiConfigNormalizer(item: ApiConfig): ApiConfig {
   next.enableEnums ??= false;
   next.uppercaseEnums ??= false;
   next.compatibleNumberString ??= false;
+  next.extractSharedTypes ??= false;
   next.enabled ??= true;
   next.codeFormatterCmd ??= 'oxfmt';
   next.responseSchemaTransformer ??= (schema) =>

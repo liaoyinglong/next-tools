@@ -79,6 +79,15 @@ export interface ApiConfig {
       };
 
   /**
+   * 是否将 OpenAPI `$ref`（`components.schemas` / `definitions`）抽离到输出目录的 `shared.ts` 中共享复用，
+   * 减少多个接口文件之间的重复类型定义。
+   * 仅在 `enableTs` 为 `true` 时生效。
+   * 开启时，影响类型定义的配置（`uppercaseEnums`、`compatibleNumberString`）要求 `req` 与 `res` 保持一致。
+   * @default false
+   */
+  extractSharedTypes?: boolean;
+
+  /**
    * 响应 schema 转换，默认提取 data 字段，没有 data 时保留原 schema。
    * 保留原 schema 时，oneOf / anyOf 的响应分支会分别解析并转换。
    * @default (schema) => schema.properties?.data ?? schema

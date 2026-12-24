@@ -13,6 +13,12 @@ export default defineConfig({
       swaggerUiUrl: 'http://localhost:3000/swagger',
     },
     {
+      output: './src/apis/ayshei-shared',
+      swaggerJSONPath: './src/swagger/ayshei.json',
+      swaggerUiUrl: 'http://localhost:3000/swagger',
+      extractSharedTypes: true,
+    },
+    {
       output: './src/apis/ayshei-admin',
       swaggerJSONPath: './src/swagger/ayshei-admin.json',
       swaggerUiUrl: 'http://localhost:3000/swagger',
@@ -37,6 +43,7 @@ export default defineConfig({
         req: true,
         res: true,
       },
+      extractSharedTypes: true,
     },
     {
       output: './src/apis/swagger',

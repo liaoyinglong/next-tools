@@ -39,6 +39,7 @@ export type ParsedRequestBody =
       kind: 'object';
       required: boolean;
       schema: OpenAPIV3.NonArraySchemaObject;
+      sourceSchema?: OpenAPIV3.SchemaObject | OpenAPIV3.ReferenceObject;
     }
   | {
       kind: 'wrapped';
@@ -126,7 +127,12 @@ function parseRequestBody(
     store,
   );
   return isFlattenableObjectSchema(resolvedSchema)
-    ? { kind: 'object', required, schema: resolvedSchema }
+    ? {
+        kind: 'object',
+        required,
+        schema: resolvedSchema,
+        sourceSchema: jsonMedia.schema,
+      }
     : { kind: 'wrapped', required, schema: jsonMedia.schema };
 }
 
@@ -363,5 +369,12 @@ export function generateToRequestCode(
     hasBody && 'body',
   ].filter(Boolean);
 
-  return `toRequest: ({ ${destructure.join(', ')} }) => ({ ${returns.join(', ')} }),`;
+  const canOmitInput =
+    !hasPath &&
+    parsed.query.every((q) => !q.required) &&
+    (parsed.body.kind === 'none' ||
+      (parsed.body.kind === 'object'
+        ? !parsed.body.schema.required?.length
+        : !parsed.body.required));
+  return `toRequest: ({ ${destructure.join(', ')} }${canOmitInput ? ' = {}' : ''}) => ({ ${returns.join(', ')} }),`;
 }

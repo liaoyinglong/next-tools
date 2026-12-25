@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import {
   generatePaths,
   resolveSharedTypesImportPath,
 } from '../src/commands/generateApi';
+import { parseSwagger } from '../src/commands/generateApi/parseSwagger';
 import { validateSharedTypesConfig } from '../src/commands/generateApi/sharedTypes';
 import { apiConfigNormalizer } from '../src/shared/config/normalizeConfig';
 
@@ -224,8 +226,10 @@ describe('generatePaths with extractSharedTypes', () => {
       path.join(output, 'users', 'get.ts'),
       'utf8',
     );
-    expect(listCode).toContain("import type { User } from '../shared';");
-    expect(listCode).toContain('export type Res = User[];');
+    expect(listCode).toContain(
+      "import type * as __DuneSharedTypes from '../shared';",
+    );
+    expect(listCode).toContain('export type Res = __DuneSharedTypes.User[];');
     expect(listCode).not.toContain('export interface User');
     // enableEnums 仍基于原始 $ref 解析枚举值
     expect(listCode).toContain('status: ["active", "inactive"]');
@@ -234,8 +238,10 @@ describe('generatePaths with extractSharedTypes', () => {
       path.join(output, 'users', '{id}', 'get.ts'),
       'utf8',
     );
-    expect(detailCode).toContain("import type { User } from '../../shared';");
-    expect(detailCode).toContain('export type Res = User;');
+    expect(detailCode).toContain(
+      "import type * as __DuneSharedTypes from '../../shared';",
+    );
+    expect(detailCode).toContain('export type Res = __DuneSharedTypes.User;');
     expect(detailCode).not.toContain('export interface User');
   });
 
@@ -278,4 +284,166 @@ describe('generatePaths with extractSharedTypes', () => {
     );
     expect(listCode).toContain('export interface User');
   });
+});
+
+it('compiles shared aliases, direct refs and nested JSON pointers from a bundled document', async () => {
+  const output = path.join(tmpDir, 'apis');
+  const doc = {
+    openapi: '3.0.0',
+    info: { title: 'Regression', version: '1' },
+    components: {
+      schemas: {
+        Req: { type: 'object', properties: { name: { type: 'string' } } },
+        Res: { type: 'object', properties: { id: { type: 'integer' } } },
+        Payload: {
+          type: 'object',
+          properties: {
+            value: { $ref: '#/components/schemas/Req/properties/name' },
+          },
+        },
+        Union: {
+          oneOf: [
+            { $ref: '#/components/schemas/Req' },
+            { $ref: '#/components/schemas/Res' },
+          ],
+        },
+        Wrapper: {
+          type: 'object',
+          properties: { data: { $ref: '#/components/schemas/Res' } },
+        },
+      },
+    },
+    paths: Object.fromEntries(
+      [
+        ['direct', { $ref: '#/components/schemas/Res' }],
+        ['wrapped', { $ref: '#/components/schemas/Wrapper' }],
+        ['nested', { $ref: '#/components/schemas/Payload' }],
+        [
+          'nested-direct',
+          {
+            type: 'object',
+            properties: {
+              data: { $ref: '#/components/schemas/Req/properties/name' },
+            },
+          },
+        ],
+        ['union', { $ref: '#/components/schemas/Union' }],
+        ['mixed/{id}', { $ref: '#/components/schemas/Res' }],
+      ].map(([name, schema]) => [
+        `/${name}`,
+        {
+          post: {
+            ...(name === 'mixed/{id}'
+              ? {
+                  parameters: [
+                    {
+                      name: 'id',
+                      in: 'path',
+                      required: true,
+                      schema: { type: 'integer' },
+                    },
+                    { name: 'search', in: 'query', schema: { type: 'string' } },
+                  ],
+                }
+              : {}),
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Req' },
+                },
+              },
+            },
+            responses: {
+              200: {
+                description: 'ok',
+                content: { 'application/json': { schema } },
+              },
+            },
+          },
+        },
+      ]),
+    ),
+  };
+  const swaggerJSONPath = path.join(tmpDir, 'api.json');
+  await fs.writeFile(swaggerJSONPath, JSON.stringify(doc));
+  const config = apiConfigNormalizer({
+    swaggerJSONPath,
+    output,
+    extractSharedTypes: true,
+  });
+  const result = await generatePaths(config, await parseSwagger(config));
+  expect(result).toEqual({
+    hasPaths: true,
+    generatedCount: 6,
+    skippedCount: 0,
+  });
+  const direct = path.join(output, 'direct/post.ts');
+  const wrapped = path.join(output, 'wrapped/post.ts');
+  const nested = path.join(output, 'nested/post.ts');
+  expect(await fs.readFile(direct, 'utf8')).toContain(
+    'export type Req = __DuneSharedTypes.Req;',
+  );
+  expect(await fs.readFile(direct, 'utf8')).toContain(
+    'export type Res = __DuneSharedTypes.Res;',
+  );
+  expect(await fs.readFile(wrapped, 'utf8')).toContain(
+    'export type Res = __DuneSharedTypes.Res;',
+  );
+  expect(await fs.readFile(nested, 'utf8')).toContain(
+    'export type Res = __DuneSharedTypes.Payload;',
+  );
+  const nestedDirect = path.join(output, 'nested-direct/post.ts');
+  const union = path.join(output, 'union/post.ts');
+  const mixed = path.join(output, 'mixed/{id}/post.ts');
+  expect(await fs.readFile(nestedDirect, 'utf8')).toContain(
+    'export type Res = __DuneSharedTypes.ReqPropertiesName;',
+  );
+  expect(await fs.readFile(union, 'utf8')).toContain(
+    'export type Res = __DuneSharedTypes.Union;',
+  );
+  const mixedCode = await fs.readFile(mixed, 'utf8');
+  expect(mixedCode).toContain('id: number;');
+  expect(mixedCode).toContain('name?: string;');
+  expect(mixedCode).toContain('search?: string;');
+  expect(mixedCode).toContain('toRequest: ({ id, search, ...body })');
+  const shared = path.join(output, 'shared.ts');
+  expect(await fs.readFile(shared, 'utf8')).toContain(
+    'value?: ReqPropertiesName',
+  );
+  const stub = path.join(output, 'runtime.d.ts');
+  await fs.writeFile(
+    stub,
+    "declare module '@dune2/tools/rq' { export class RequestBuilder<Req, Res> { constructor(options: {url: string; method: string; toRequest?: (input: Req) => unknown}); } }",
+  );
+  const tsc = path.resolve(
+    import.meta.dirname,
+    '../../../node_modules/typescript/bin/tsc',
+  );
+  const tsConfig = path.join(output, 'tsconfig.json');
+  await fs.writeFile(
+    tsConfig,
+    JSON.stringify({
+      compilerOptions: {
+        noEmit: true,
+        strict: true,
+        skipLibCheck: true,
+        target: 'esnext',
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        types: [],
+      },
+      files: [
+        direct,
+        wrapped,
+        nested,
+        nestedDirect,
+        union,
+        mixed,
+        shared,
+        stub,
+      ],
+    }),
+  );
+  execFileSync(process.execPath, [tsc, '-p', tsConfig], { stdio: 'pipe' });
 });

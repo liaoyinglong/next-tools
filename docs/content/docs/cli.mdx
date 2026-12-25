@@ -188,7 +188,7 @@ export default defineConfig({
 
 - **类型**: `boolean`
 - **默认值**: `false`
-- **描述**: 是否将接口实际引用的 OpenAPI `$ref` schema（`components.schemas` / `definitions`）及其传递依赖抽离到输出目录的 `shared.ts` 中，各接口文件通过 `import type` 复用，减少重复类型定义。仅在 `enableTs` 为 `true` 时生效。开启时，`uppercaseEnums` 和 `compatibleNumberString` 必须对 `req` 与 `res` 保持一致（传 `boolean` 或让 `req`、`res` 相同），否则会报错提示。`enableEnums` 不受此限制。
+- **描述**: 是否将接口实际引用的 OpenAPI `$ref` schema（`components.schemas` / `definitions`）及其传递依赖抽离到输出目录的 `shared.ts` 中，各接口文件通过类型命名空间导入复用，减少重复类型定义并避免与 `Req` / `Res` 冲突。同时支持 schema 内部的 JSON Pointer 引用；请求体需要与 path/query 合并时仍保留扁平参数类型。仅在 `enableTs` 为 `true` 时生效。开启时，`uppercaseEnums` 和 `compatibleNumberString` 必须对 `req` 与 `res` 保持一致（传 `boolean` 或让 `req`、`res` 相同），否则会报错提示。`enableEnums` 不受此限制。
 
 #### `RequestBuilderImportPath`
 

@@ -755,3 +755,52 @@ describe('codegen: toRequest 生成与省略规则', () => {
     });
   });
 });
+
+it('generated mixed optional query and body accepts request() with no input', async () => {
+  const code = await gen({
+    url: '/search',
+    method: 'post',
+    operationObject: {
+      parameters: [
+        {
+          name: 'filter',
+          in: 'query',
+          required: false,
+          schema: { type: 'string' },
+        },
+      ],
+      requestBody: {
+        required: false,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              properties: { note: { type: 'string' } },
+            },
+          },
+        },
+      },
+    },
+  });
+  const mapper = code.match(/toRequest: (.+),\n/)?.[1];
+  expect(mapper).toBeDefined();
+  const toRequest = new Function(`return ${mapper}`)() as (input: {
+    filter?: string;
+    note?: string;
+  }) => { query: object; body: unknown };
+  const runtimePath = path.resolve(
+    import.meta.dirname,
+    '../../tools/src/rq/RequestBuilder.base.ts',
+  );
+  const { RequestBuilderBase } = await import(runtimePath);
+  const builder = new RequestBuilderBase({
+    url: '/search',
+    method: 'post',
+    toRequest,
+    requestFn: async (config: unknown) => config as never,
+  });
+  expect(await builder.request()).toMatchObject({ params: {}, data: {} });
+  expect(await builder.request({ filter: 'abc', note: 'hello' })).toMatchObject(
+    { params: { filter: 'abc' }, data: { note: 'hello' } },
+  );
+});

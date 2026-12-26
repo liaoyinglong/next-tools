@@ -154,9 +154,11 @@ export default defineConfig({
 - **必填**: 是
 - **描述**: Swagger/OpenAPI 文档的路径，可以是本地文件路径或远程 URL
 
-远程 URL 生成成功后，会在对应的 `output` 目录保留 `swagger.json`，内容是下载后的原始 JSON（仅进行了缩进格式化），不受 bundle 或生成前清理 schema 的影响。建议将该文件与生成的代码一起提交到 Git，便于定位接口定义和生成结果的变更。
+远程 URL 生成成功后，会在对应的 `output` 目录保留 `swagger.json`，内容是下载后的原始 JSON（仅进行了缩进格式化），不受 bundle 或生成前清理 schema 的影响。对于公开或已获准提交的接口文档，可以将快照与生成的代码一起提交到 Git，便于定位接口定义和生成结果的变更。
 
 如果远程文档引用了外部 `$ref` 文件，还会保存 `swagger.bundle.json`，用于离线复现生成。已有本地 Swagger 不会重复生成快照；也可以将 `swaggerJSONPath` 指向已保存的快照重新生成。
+
+对于内部或未经批准共享的接口文档，建议仅在本地保留快照，并通过 `.gitignore` 排除对应输出目录中的 `swagger.json` 和 `swagger.bundle.json`。提交前检查原始文档及外部引用中是否包含凭据、内部地址或敏感示例数据。
 
 #### `output`
 

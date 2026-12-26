@@ -6,6 +6,7 @@ import {
   generateToRequestCode,
   parseRequestParameters,
 } from './requestParameters';
+import { SHARED_TYPES_NAMESPACE } from './sharedTypes';
 import { compileRequestParams, compileResponseParams } from './typeCompiler';
 
 /**
@@ -82,7 +83,7 @@ export async function generateApiRequestCode(options: {
     apiConfig.RequestBuilderImportPath!,
     apiConfig.queryClientImportPath!,
     sharedTypeImports.length > 0
-      ? `import type { ${sharedTypeImports.join(', ')} } from '${options.sharedTypesImportPath}';`
+      ? `import type * as ${SHARED_TYPES_NAMESPACE} from '${options.sharedTypesImportPath}';`
       : '',
 
     '/**',

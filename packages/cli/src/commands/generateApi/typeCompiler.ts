@@ -107,7 +107,10 @@ export async function compileRequestParams(
 
   if (!hasPathOrQuery) {
     if (parsed.body.kind === 'object' || parsed.body.kind === 'wrapped') {
-      schemaObject = parsed.body.schema;
+      schemaObject =
+        parsed.body.kind === 'object' && store?.sharedTypesRegistry
+          ? (parsed.body.sourceSchema ?? parsed.body.schema)
+          : parsed.body.schema;
     }
   } else {
     const properties: Record<
@@ -246,7 +249,19 @@ export async function compileResponseParams(
     }
 
     if ('$ref' in arg) {
-      return resolveSchema(store?.parser.$refs.get(arg.$ref) as never);
+      const resolved = store?.parser.$refs.get(arg.$ref) as
+        | OpenAPIV3.SchemaObject
+        | OpenAPIV3.ReferenceObject
+        | undefined;
+      const transformed = resolveSchema(resolved);
+      if (
+        transformed === resolved &&
+        transformed &&
+        store?.sharedTypesRegistry?.refToTypeName.has(arg.$ref)
+      ) {
+        return arg;
+      }
+      return transformed;
     }
     const schema = apiConfig.responseSchemaTransformer!(arg as never) as
       | OpenAPIV3.ReferenceObject
@@ -258,14 +273,19 @@ export async function compileResponseParams(
       !('$ref' in schema) &&
       (schema.oneOf || schema.anyOf)
     ) {
+      const oneOf = schema.oneOf?.map((branch) => resolveSchema(branch)!);
+      const anyOf = schema.anyOf?.map((branch) => resolveSchema(branch)!);
+      if (
+        store?.sharedTypesRegistry &&
+        (!oneOf || oneOf.every((branch, i) => branch === schema.oneOf![i])) &&
+        (!anyOf || anyOf.every((branch, i) => branch === schema.anyOf![i]))
+      ) {
+        return schema;
+      }
       return {
         ...schema,
-        ...(schema.oneOf && {
-          oneOf: schema.oneOf.map((branch) => resolveSchema(branch)!),
-        }),
-        ...(schema.anyOf && {
-          anyOf: schema.anyOf.map((branch) => resolveSchema(branch)!),
-        }),
+        ...(oneOf && { oneOf }),
+        ...(anyOf && { anyOf }),
       };
     }
     return schema;

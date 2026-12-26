@@ -20,6 +20,7 @@ const TYPE_AFFECTING_OPTIONS = [
 ] as const;
 
 export const SHARED_TYPES_FILE_NAME = 'shared.ts';
+export const SHARED_TYPES_NAMESPACE = '__DuneSharedTypes';
 
 function encodePointerSegment(segment: string): string {
   return segment.replace(/~/g, '~0').replace(/\//g, '~1');
@@ -114,6 +115,47 @@ export function createSharedTypesRegistry(
   const v2Defs = (parsed as OpenAPIV2.Document).definitions;
   registerSchemas('#/definitions', v2Defs);
 
+  // A local JSON Pointer may target a subschema rather than a whole model.
+  // Register those references too, so both API modules and the shared graph
+  // can resolve them without retaining the entire source document.
+  const nestedRefs = new Set<string>();
+  const seen = new WeakSet<object>();
+  const collect = (node: unknown) => {
+    if (!node || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    for (const [key, value] of Object.entries(node)) {
+      if (
+        key === '$ref' &&
+        typeof value === 'string' &&
+        value.startsWith('#/') &&
+        !refToTypeName.has(value) &&
+        resolveJsonPointer(parsed, value) !== undefined
+      ) {
+        nestedRefs.add(value);
+      } else {
+        collect(value);
+      }
+    }
+  };
+  collect(parsed);
+  for (const ref of [...nestedRefs].sort()) {
+    refToTypeName.set(
+      ref,
+      claimName(
+        ref
+          .split('/')
+          .slice(
+            ref.startsWith('#/definitions/')
+              ? 2
+              : ref.startsWith('#/components/schemas/')
+                ? 3
+                : 1,
+          )
+          .join(' '),
+      ),
+    );
+  }
+
   return {
     refToTypeName,
     usedRefs: new Set<string>(),
@@ -206,7 +248,10 @@ export function restoreSharedRefSentinels(
 ): string {
   let result = code;
   for (const [sentinel, typeName] of sentinelToTypeName.entries()) {
-    result = result.replace(new RegExp(`['"]${sentinel}['"]`, 'g'), typeName);
+    result = result.replace(
+      new RegExp(`['"]${sentinel}['"]`, 'g'),
+      `${SHARED_TYPES_NAMESPACE}.${typeName}`,
+    );
   }
   return result;
 }

@@ -113,6 +113,8 @@ describe('parseSwagger', () => {
     expect(doc.paths['/users:search'].get.parameters[0].schema).toEqual({
       type: 'string',
     });
+    expect(JSON.parse(state.remoteSwaggerSnapshot!)).toEqual(makeDoc());
+    expect(state.remoteBundleSnapshot).toBeUndefined();
   });
 
   it('rejects when the remote document responds with an error status', async () => {
@@ -150,6 +152,8 @@ describe('parseSwagger', () => {
     );
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(state.remoteSwaggerSnapshot).toBeUndefined();
+    expect(state.remoteBundleSnapshot).toBeUndefined();
     expect(
       Object.keys((state.parsed as never as { paths: object }).paths),
     ).toEqual(['/users:search']);
@@ -331,5 +335,309 @@ describe('generateApi', () => {
     expect(spawnMock).toHaveBeenCalledTimes(1);
     expect(spawnMock.mock.calls[0][0]).toBe('fake-fmt');
     expect(spawnMock.mock.calls[0][1]).toEqual([output]);
+    await expect(
+      fs.access(path.join(output, 'swagger.json')),
+    ).rejects.toThrow();
+  });
+
+  const select = (...configs: ReturnType<typeof apiConfigNormalizer>[]) => {
+    vi.mocked(getConfig).mockResolvedValue({
+      api: configs,
+      cwd: tmpDir,
+    } as never);
+    vi.mocked(promptApiConfigEnable).mockResolvedValue(configs);
+    spawnMock.mockImplementation(() => makeChild(0));
+  };
+  const remote = (output: string) =>
+    apiConfigNormalizer({
+      swaggerJSONPath: 'https://example.com/api/openapi.json',
+      output,
+      codeFormatterCmd: 'fake-fmt',
+    });
+  const seedOutput = async (output: string) => {
+    await fs.mkdir(output, { recursive: true });
+    await fs.writeFile(path.join(output, 'old.ts'), 'old code');
+    await fs.writeFile(path.join(output, 'swagger.json'), '{"old":true}\n');
+  };
+  const expectPreviousOutput = async (output: string) => {
+    await expect(
+      fs.readFile(path.join(output, 'old.ts'), 'utf8'),
+    ).resolves.toBe('old code');
+    await expect(
+      fs.readFile(path.join(output, 'swagger.json'), 'utf8'),
+    ).resolves.toBe('{"old":true}\n');
+    await expect(
+      fs.access(path.join(output, 'users_search')),
+    ).rejects.toThrow();
+    expect(
+      (await fs.readdir(path.dirname(output))).filter((name) =>
+        name.startsWith('.dune-codegen-'),
+      ),
+    ).toEqual([]);
+  };
+
+  it('writes and updates the original remote Swagger next to generated code', async () => {
+    const output = path.join(tmpDir, 'apis');
+    await seedOutput(output);
+    select(remote(output));
+    const original = JSON.stringify(makeDoc(), null, 2) + '\n';
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => JSON.parse(original),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await generateApi();
+
+    await expect(
+      fs.readFile(path.join(output, 'swagger.json'), 'utf8'),
+    ).resolves.toBe(original);
+    await expect(
+      fs.access(path.join(output, 'swagger.bundle.json')),
+    ).rejects.toThrow();
+    await expect(fs.access(path.join(output, 'old.ts'))).rejects.toThrow();
+    expect(
+      await fs.readFile(path.join(output, 'users_search', 'get.ts'), 'utf8'),
+    ).not.toContain('default:');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(spawnMock.mock.calls[0][1]).toEqual([output]);
+    const next = {
+      ...JSON.parse(original),
+      info: { title: 'test', version: '2.0.0' },
+    };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => next });
+    await generateApi();
+    expect(
+      JSON.parse(await fs.readFile(path.join(output, 'swagger.json'), 'utf8'))
+        .info.version,
+    ).toBe('2.0.0');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains a bundled remote snapshot only for resolved external references', async () => {
+    const output = path.join(tmpDir, 'apis');
+    const doc = JSON.parse(JSON.stringify(makeDoc()));
+    doc.paths['/users:search'].get.responses[200].content[
+      'application/json'
+    ].schema = { $ref: './payload.json' };
+    const config = remote(output);
+    const read = vi
+      .fn()
+      .mockResolvedValue(
+        JSON.stringify({ type: 'string', default: 'original' }),
+      );
+    config.dereferenceSwaggerConfig = {
+      resolve: {
+        http: { order: 1, canRead: true, read },
+      },
+    };
+    select(config);
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      url: 'https://example.com/redirected/openapi.json',
+      json: async () => structuredClone(doc),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await generateApi();
+
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.[0]).toMatchObject({
+      url: 'https://example.com/redirected/payload.json',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(await fs.readFile(path.join(output, 'swagger.json'), 'utf8')),
+    ).toEqual(doc);
+    const bundled = JSON.parse(
+      await fs.readFile(path.join(output, 'swagger.bundle.json'), 'utf8'),
+    );
+    expect(
+      bundled.paths['/users:search'].get.responses[200].content[
+        'application/json'
+      ].schema,
+    ).toEqual({ type: 'string', default: 'original' });
+    const onlineCode = await fs.readFile(
+      path.join(output, 'users_search', 'get.ts'),
+      'utf8',
+    );
+
+    // Offline reproduction using the bundled snapshot already in the output.
+    const offline = path.join(output, 'swagger.bundle.json');
+    select(
+      apiConfigNormalizer({
+        swaggerJSONPath: offline,
+        output,
+        codeFormatterCmd: 'fake-fmt',
+      }),
+    );
+    await generateApi();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(fs.readFile(offline, 'utf8')).resolves.toBe(
+      JSON.stringify(bundled, null, 2) + '\n',
+    );
+    await expect(
+      fs.readFile(path.join(output, 'users_search', 'get.ts'), 'utf8'),
+    ).resolves.toBe(onlineCode);
+  });
+
+  it.each(['http', 'invalid', 'parse'] as const)(
+    'preserves previous code and Swagger after a %s error',
+    async (failure) => {
+      const output = path.join(tmpDir, 'apis');
+      await seedOutput(output);
+      select(remote(output));
+      const invalidRef = JSON.parse(JSON.stringify(makeDoc()));
+      invalidRef.paths['/users:search'].get.responses[200].content[
+        'application/json'
+      ].schema = { $ref: '#/components/schemas/Missing' };
+      const response =
+        failure === 'http'
+          ? { ok: false, status: 503, statusText: 'Unavailable' }
+          : {
+              ok: true,
+              json: async () =>
+                failure === 'invalid' ? { message: 'bad' } : invalidRef,
+            };
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+
+      await generateApi();
+
+      await expectPreviousOutput(output);
+      expect(spawnMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves previous output on partial operation generation failure', async () => {
+    const output = path.join(tmpDir, 'apis');
+    await seedOutput(output);
+    const config = remote(output);
+    config.urlTransformer = (url) => {
+      if (url === '/broken') throw new Error('broken operation');
+      return url;
+    };
+    const doc = JSON.parse(JSON.stringify(makeDoc()));
+    doc.paths['/broken'] = structuredClone(doc.paths['/users:search']);
+    select(config);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, json: async () => doc }),
+    );
+
+    await generateApi();
+
+    await expectPreviousOutput(output);
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('rolls back when formatting fails, preserving the prior snapshot and code', async () => {
+    const output = path.join(tmpDir, 'apis');
+    await seedOutput(output);
+    select(remote(output));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, json: async () => makeDoc() }),
+    );
+    spawnMock.mockImplementation(() => makeChild(1));
+
+    await generateApi();
+
+    await expectPreviousOutput(output);
+    expect(spawnMock.mock.calls[0][1]).toEqual([output]);
+  });
+
+  it('does not overwrite a generated directory colliding with a snapshot filename', async () => {
+    const output = path.join(tmpDir, 'apis');
+    await seedOutput(output);
+    select(remote(output));
+    const doc = JSON.parse(JSON.stringify(makeDoc()));
+    doc.paths['/swagger.json'] = structuredClone(doc.paths['/users:search']);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, json: async () => doc }),
+    );
+
+    await generateApi();
+
+    await expectPreviousOutput(output);
+  });
+
+  it('does not publish a new directory when generation has no operations', async () => {
+    const output = path.join(tmpDir, 'apis');
+    select(remote(output));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          openapi: '3.0.0',
+          info: { title: 'empty', version: '1' },
+          paths: {},
+        }),
+      }),
+    );
+
+    await generateApi();
+
+    await expect(fs.access(output)).rejects.toThrow();
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves a local root and its referenced files inside the output', async () => {
+    const output = path.join(tmpDir, 'apis');
+    const swagger = path.join(output, 'swagger.json');
+    const dependency = path.join(output, 'schemas', 'user.json');
+    const doc = JSON.parse(JSON.stringify(makeDoc()));
+    doc.paths['/users:search'].get.responses[200].content[
+      'application/json'
+    ].schema = { $ref: './schemas/user.json' };
+    const original = JSON.stringify(doc);
+    const depContent = '{"type":"string","default":"original"}';
+    await fs.mkdir(path.dirname(dependency), { recursive: true });
+    await fs.writeFile(swagger, original);
+    await fs.writeFile(dependency, depContent);
+    select(
+      apiConfigNormalizer({
+        swaggerJSONPath: swagger,
+        output,
+        codeFormatterCmd: 'fake-fmt',
+      }),
+    );
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await generateApi();
+
+    await expect(fs.readFile(swagger, 'utf8')).resolves.toBe(original);
+    await expect(fs.readFile(dependency, 'utf8')).resolves.toBe(depContent);
+    await expect(
+      fs.access(path.join(output, 'users_search', 'get.ts')),
+    ).resolves.toBeUndefined();
+    await expect(
+      fs.access(path.join(output, 'swagger.bundle.json')),
+    ).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects overlapping output directories without clearing either', async () => {
+    const output = path.join(tmpDir, 'apis');
+    const nested = path.join(output, 'nested');
+    await seedOutput(output);
+    await seedOutput(nested);
+    select(remote(output), remote(nested));
+    // Selecting only the parent must not erase the unselected child output.
+    vi.mocked(promptApiConfigEnable).mockResolvedValue([remote(output)]);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await generateApi();
+
+    await expect(
+      fs.readFile(path.join(output, 'old.ts'), 'utf8'),
+    ).resolves.toBe('old code');
+    await expect(
+      fs.readFile(path.join(nested, 'old.ts'), 'utf8'),
+    ).resolves.toBe('old code');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

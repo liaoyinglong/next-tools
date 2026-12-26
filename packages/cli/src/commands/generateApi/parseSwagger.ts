@@ -31,7 +31,7 @@ function isParsedDocument(value: unknown): value is ParsedDocument {
 async function fetchRemoteDocument(
   url: string,
   options: SwaggerParser.Options,
-): Promise<ParsedDocument> {
+): Promise<{ document: ParsedDocument; url: string }> {
   const res = await fetch(url, {
     signal: AbortSignal.timeout(getHttpTimeout(options)),
   });
@@ -42,7 +42,7 @@ async function fetchRemoteDocument(
   if (!isParsedDocument(json)) {
     throw new Error(`Remote OpenAPI document is invalid: ${url}`);
   }
-  return json;
+  return { document: json, url: res.url || url };
 }
 
 /**
@@ -69,10 +69,24 @@ export async function parseSwagger(
   const parser = new SwaggerParser();
 
   const isRemoteUrl = /^https?:\/\//.test(apiConfig.swaggerJSONPath);
-  const bundleInput = isRemoteUrl
+  const remote = isRemoteUrl
     ? await fetchRemoteDocument(apiConfig.swaggerJSONPath, dereferenceConfig)
-    : apiConfig.swaggerJSONPath;
-  const parsed = await parser.bundle(bundleInput, dereferenceConfig);
+    : undefined;
+  const remoteDocument = remote?.document;
+  // bundle() and normalization can mutate the schema; capture the original
+  // JSON before either transformation. Pretty-print for stable Git diffs.
+  const remoteSwaggerSnapshot = remoteDocument
+    ? JSON.stringify(remoteDocument, null, 2) + '\n'
+    : undefined;
+  const parsed = remote
+    ? await parser.bundle(remote.url, remote.document, dereferenceConfig)
+    : await parser.bundle(apiConfig.swaggerJSONPath, dereferenceConfig);
+  // A remote root with external references is not independently reproducible.
+  // Retain the bundled input (before normalization) only in that case.
+  const remoteBundleSnapshot =
+    remoteDocument && parser.$refs.paths().length > 1
+      ? JSON.stringify(parsed, null, 2) + '\n'
+      : undefined;
   // default 值经常和 type 不一致（例如 integer + ""），
   // 生成前统一移除，避免输出错误的类型或文档。
   normalizeSchemaForGenerationDeep(parsed);
@@ -85,5 +99,7 @@ export async function parseSwagger(
   return {
     parsed: parsed as OpenAPIV3.Document,
     parser,
+    remoteSwaggerSnapshot,
+    remoteBundleSnapshot,
   };
 }

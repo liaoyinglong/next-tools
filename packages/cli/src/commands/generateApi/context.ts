@@ -8,6 +8,10 @@ export type ParsedDocument = OpenAPIV2.Document | OpenAPIV3.Document;
 export interface SwaggerParseState {
   parsed: ParsedDocument;
   parser: SwaggerParser;
+  /** Original remote document, serialized before bundling or normalization. */
+  remoteSwaggerSnapshot?: string;
+  /** Self-contained input when external references were resolved. */
+  remoteBundleSnapshot?: string;
   sharedTypesRegistry?: SharedTypesRegistry;
 }
 

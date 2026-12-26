@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'path';
 import type { OpenAPIV3 } from 'openapi-types';
@@ -202,6 +203,109 @@ export async function generatePaths(
   return { hasPaths: true, generatedCount, skippedCount };
 }
 
+/** Generate into a sibling staging directory and retain the old output until
+ * formatting and snapshot persistence have succeeded. The formatter still sees
+ * the configured final output path, as it did before staging was introduced.
+ */
+async function generateOutput(apiConfig: ApiConfig, state: SwaggerParseState) {
+  const output = apiConfig.output!;
+  const parent = path.dirname(output);
+  await fs.mkdir(parent, { recursive: true });
+  const workDir = await fs.mkdtemp(path.join(parent, '.dune-codegen-'));
+  const staged = path.join(workDir, 'next');
+  const previous = path.join(workDir, 'previous');
+  let previousMoved = false;
+  let published = false;
+  let preserveBackup = false;
+
+  try {
+    await fs.mkdir(staged);
+    const result = await generatePaths({ ...apiConfig, output: staged }, state);
+    if (!result.hasPaths || !result.generatedCount || result.skippedCount) {
+      throw new Error(
+        `未完整生成 API（成功 ${result.generatedCount} 个，跳过 ${result.skippedCount} 个）`,
+      );
+    }
+
+    // Local input files may be inside the output directory, e.g. when
+    // reproducing from a previously saved Swagger snapshot. Retain those
+    // files in place rather than deleting them with obsolete generated code.
+    const localInputs = state.parser.$refs
+      .paths('file')
+      .filter((file) => path.isAbsolute(file) && isPathInside(output, file))
+      .map((file) => path.relative(output, file));
+
+    try {
+      await fs.rename(output, previous);
+      previousMoved = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    await fs.rename(staged, output);
+    published = true;
+
+    if (!(await runCodeFormatter(apiConfig))) {
+      throw new Error('格式化失败');
+    }
+
+    // Preserve local inputs and original remote JSON after formatting, so a
+    // formatter cannot rewrite the source snapshot.
+    for (const file of new Set(localInputs)) {
+      const target = path.join(output, file);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.copyFile(
+        path.join(previous, file),
+        target,
+        constants.COPYFILE_EXCL,
+      );
+    }
+    if (state.remoteSwaggerSnapshot !== undefined) {
+      await fs.writeFile(
+        path.join(output, 'swagger.json'),
+        state.remoteSwaggerSnapshot,
+        { flag: 'wx' },
+      );
+    }
+    if (state.remoteBundleSnapshot !== undefined) {
+      await fs.writeFile(
+        path.join(output, 'swagger.bundle.json'),
+        state.remoteBundleSnapshot,
+        { flag: 'wx' },
+      );
+    }
+
+    if (state.remoteSwaggerSnapshot !== undefined) {
+      log.info('已保存 Swagger 快照 %s', path.join(output, 'swagger.json'));
+    }
+    if (state.remoteBundleSnapshot !== undefined) {
+      log.info(
+        '已保存 Swagger Bundle %s',
+        path.join(output, 'swagger.bundle.json'),
+      );
+    }
+
+    return result;
+  } catch (error) {
+    try {
+      if (published) await fs.rm(output, { recursive: true, force: true });
+      if (previousMoved) await fs.rename(previous, output);
+    } catch (rollbackError) {
+      // Never delete a backup if restoring it fails.
+      preserveBackup = true;
+      throw new Error(
+        `生成失败（${String(error)}），恢复旧输出失败，请检查备份目录 ${workDir}: ${String(rollbackError)}`,
+      );
+    }
+    throw error;
+  } finally {
+    if (!preserveBackup) {
+      await fs.rm(workDir, { recursive: true, force: true }).catch((error) => {
+        log.error('清理临时目录 %s 失败: %s', workDir, String(error));
+      });
+    }
+  }
+}
+
 export async function generateApi() {
   const config = await getConfig();
   const selectedConfigs = await promptApiConfigEnable(config.api);
@@ -233,26 +337,41 @@ export async function generateApi() {
   const cwd = config.cwd ?? process.cwd();
 
   for (const apiConfig of apiConfigs) {
-    log.info('开始初始化输出目录 %s', apiConfig.output);
-    const prepareStartedAt = Date.now();
     try {
       validateSharedTypesConfig(apiConfig);
-      const outputDir = resolveOutputDir(cwd, apiConfig.output!);
-      await fs.rm(outputDir, { recursive: true, force: true });
-      await fs.mkdir(outputDir, { recursive: true });
       preparedConfigs.push({
         ...apiConfig,
-        output: outputDir,
+        output: resolveOutputDir(cwd, apiConfig.output!),
       });
-      log.info(
-        '输出目录 %s 初始化完成，耗时 %dms',
-        apiConfig.output,
-        Date.now() - prepareStartedAt,
-      );
     } catch (error) {
       totalFailedCount++;
       const message = error instanceof Error ? error.message : String(error);
       log.error('初始化输出目录 %s 失败：%s', apiConfig.output, message);
+    }
+  }
+
+  // A directory belongs to a single API config. Sharing or nesting outputs
+  // would make snapshot ownership ambiguous and could erase another API.
+  const configuredOutputs = (config.api ?? []).flatMap((apiConfig) => {
+    if (!apiConfig.output) return [];
+    try {
+      return [resolveOutputDir(cwd, apiConfig.output)];
+    } catch {
+      return [];
+    }
+  });
+  const conflictingOutputs = new Set<string>();
+  for (let i = 0; i < configuredOutputs.length; i++) {
+    const first = configuredOutputs[i];
+    for (const second of configuredOutputs.slice(i + 1)) {
+      if (
+        path.relative(first, second) === '' ||
+        isPathInside(first, second) ||
+        isPathInside(second, first)
+      ) {
+        conflictingOutputs.add(first);
+        conflictingOutputs.add(second);
+      }
     }
   }
 
@@ -268,41 +387,27 @@ export async function generateApi() {
   }
 
   for (const apiConfig of preparedConfigs) {
-    let state: SwaggerParseState;
+    if (conflictingOutputs.has(apiConfig.output!)) {
+      totalFailedCount++;
+      log.error('输出目录 %s 与其他 API 配置重叠，已跳过', apiConfig.output);
+      continue;
+    }
     try {
-      state = await parseSwagger(apiConfig);
+      // Download and parse before touching the existing output directory.
+      const state = await parseSwagger(apiConfig);
+      const result = await generateOutput(apiConfig, state);
+      log.info(
+        '%s 生成完成，共生成 %d 个请求，跳过 %d 个',
+        apiConfig.swaggerJSONPath,
+        result.generatedCount,
+        result.skippedCount,
+      );
+      totalSuccessCount++;
     } catch (error) {
       totalFailedCount++;
       const message = error instanceof Error ? error.message : String(error);
-      log.error('解析 %s 失败：%s', apiConfig.swaggerJSONPath, message);
-      continue;
+      log.error('生成 %s 失败：%s', apiConfig.swaggerJSONPath, message);
     }
-
-    const result = await generatePaths(apiConfig, state);
-
-    if (!result.hasPaths) {
-      totalFailedCount++;
-      continue;
-    }
-
-    if (!result.generatedCount) {
-      log.error('%s 未生成任何请求，已标记失败', apiConfig.swaggerJSONPath);
-      totalFailedCount++;
-      continue;
-    }
-
-    const formatted = await runCodeFormatter(apiConfig);
-    if (!formatted) {
-      result.skippedCount++;
-    }
-
-    log.info(
-      '%s 生成完成，共生成 %d 个请求，跳过 %d 个',
-      apiConfig.swaggerJSONPath,
-      result.generatedCount,
-      result.skippedCount,
-    );
-    totalSuccessCount++;
   }
 
   log.info(

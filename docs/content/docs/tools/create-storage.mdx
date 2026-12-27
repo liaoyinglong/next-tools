@@ -716,3 +716,5 @@ console.log(legacyStorage.token.key); // "token" — 兼容老数据
 6. **性能考虑**: 避免频繁的大量数据存储操作，合理使用缓存机制。
 
 `createStorage` 提供了一个强大而灵活的本地存储解决方案，特别适合需要跨组件共享状态且希望数据持久化的应用场景。
+
+同一存储区域、相同 key 的多个 helper 会同步通知订阅者；localStorage 与 sessionStorage 相互独立。对象值相等时，重复读取仍保持引用稳定，避免无必要的 React 重渲染。

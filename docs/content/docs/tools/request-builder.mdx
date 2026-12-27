@@ -68,6 +68,8 @@ const response = await userApi.requestWithConfig({
 
 ## React Hooks 集成
 
+请求参数含必填项时，`request`、`useQuery`、`useSuspenseQuery`、`fetchQuery`、`prefetchQuery` 和 `ensureQueryData` 必须传入完整参数。无必填项的接口仍支持无参调用。依赖查询可在尚未拿到参数时显式调用 `useQuery(undefined, { enabled: false })`。缓存失效时可以省略参数以匹配接口前缀；自定义 queryKey 不会替代请求参数。
+
 ### useQuery - 数据查询
 
 ```tsx

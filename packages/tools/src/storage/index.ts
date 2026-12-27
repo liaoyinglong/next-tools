@@ -24,6 +24,12 @@ interface CreateStorageConfig<T> {
    */
   storageType?: StorageType;
 }
+// Only subscribed keys are retained; dynamic helpers can be garbage collected.
+const subscriptions = new WeakMap<
+  StoreType['local'],
+  Map<string, Set<() => void>>
+>();
+
 export class StorageHelper<V = any> {
   /**
    * 用来缓存当前值
@@ -52,40 +58,62 @@ export class StorageHelper<V = any> {
    * 设置为 undefined 时，会删除该 key
    */
   set(v: V | undefined): void {
-    if (isEqual(v, this.currentValue)) {
-      return;
-    }
-    this.currentValue = v;
+    // Compare with storage, not this helper's potentially stale cache.
+    const previous = this.store.get(this.key);
     if (v === undefined) {
+      if (previous == null && !this.store.has(this.key)) return;
       this.store.remove(this.key);
     } else {
+      if (isEqual(v, previous)) return;
       this.store.set(this.key, v);
     }
-    this.notifyListeners();
+    this.get();
+    // Notify every subscriber of this store/key, including other helpers.
+    const listeners = subscriptions.get(this.store)?.get(this.key);
+    if (listeners) for (const listener of [...listeners]) listener();
   }
 
   remove(): void {
     this.set(undefined);
   }
 
-  private listeners = new Set<() => void>();
-  private notifyListeners = () => {
-    this.listeners.forEach((listener) => listener());
-  };
-  /**
-   * 订阅 storage 事件
-   * @param listener
-   * @returns
-   */
+  /** Subscribe to same-window changes and relevant cross-window storage events. */
   subscribe = (listener: () => void) => {
-    // for current window
-    this.listeners.add(listener);
-    // for other windows
-    window.addEventListener('storage', listener);
+    let keys = subscriptions.get(this.store);
+    if (!keys) {
+      keys = new Map();
+      subscriptions.set(this.store, keys);
+    }
+    let listeners = keys.get(this.key);
+    if (!listeners) {
+      listeners = new Set();
+      keys.set(this.key, listeners);
+    }
+    // A distinct wrapper makes repeated subscriptions independently removable.
+    const notify = () => listener();
+    listeners.add(notify);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== this.key) return;
+      // store2 uses a fallback in environments where browser storage is unavailable.
+      // Native storage events for another area must not notify this subscriber.
+      const area =
+        this.store === baseStore.local
+          ? baseStore._.areas.local
+          : this.store === baseStore.session
+            ? baseStore._.areas.session
+            : undefined;
+      if (event.storageArea && area && event.storageArea !== area) return;
+      listener();
+    };
+    if (typeof window !== 'undefined')
+      window.addEventListener('storage', onStorage);
 
     return () => {
-      this.listeners.delete(listener);
-      window.removeEventListener('storage', listener);
+      listeners.delete(notify);
+      if (!listeners.size && keys.get(this.key) === listeners)
+        keys.delete(this.key);
+      if (typeof window !== 'undefined')
+        window.removeEventListener('storage', onStorage);
     };
   };
 

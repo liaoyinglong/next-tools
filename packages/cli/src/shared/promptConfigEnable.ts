@@ -20,6 +20,11 @@ export async function promptConfigEnable<T>(opt: Opt<T>) {
     return configArr;
   }
 
+  if (!process.stdin.isTTY || !process.stdout.isTTY)
+    throw new Error(
+      'Multiple API configs: use --all or --only in non-interactive mode',
+    );
+
   const choices = [
     {
       name: '全部',
@@ -41,11 +46,7 @@ export async function promptConfigEnable<T>(opt: Opt<T>) {
     choices,
   });
 
-  configArr.forEach((item) => {
-    item.enabled = opt.checkIsEnabled(res.enabled, item);
-  });
-
-  return configArr.filter((c) => c.enabled);
+  return configArr.filter((item) => opt.checkIsEnabled(res.enabled, item));
 }
 
 export function promptApiConfigEnable(configArr: ApiConfig[] | undefined) {

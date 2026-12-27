@@ -12,18 +12,18 @@ export function defineConfig<T extends Config = Config>(c: T) {
 
 export const configName = 'dune.config.ts';
 
-export async function getConfig(): Promise<Config> {
+export async function getConfig(configPath = configName): Promise<Config> {
   const cwd = process.cwd();
 
-  if (!existsSync(path.join(cwd, configName))) {
-    console.warn(`can not find config file: ${configName} in ${cwd}`);
-    console.warn(`please run "dune init" to create config file`);
-    return normalizeConfig({});
+  if (!existsSync(path.resolve(cwd, configPath))) {
+    throw new Error(
+      `Cannot find config file: ${configPath} in ${cwd}. Run dune init to create one.`,
+    );
   }
 
   // 配置文件存在时，加载错误（如语法错误）应当抛出而不是被吞掉
   const jiti = createJiti(cwd);
-  const res = await jiti.import<Config>(`./${configName}`, {
+  const res = await jiti.import<Config>(path.resolve(cwd, configPath), {
     default: true,
   });
 

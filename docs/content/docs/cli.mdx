@@ -65,6 +65,17 @@ dune generateApi
 4. 生成 TypeScript 类型定义
 5. 自动格式化代码（如果启用）
 
+自动化 / CI：
+
+```bash
+dune generateApi --all
+dune generateApi --config ./dune.alt.config.ts --only ./src/apis
+dune generateApi --dry-run
+dune generateApi --check
+```
+
+`--all` 生成全部启用的 API；`--only` 按配置中的 output 精确选择一个。禁用 (`enabled: false`) 的配置不会生成。多个启用配置在非交互环境中需要明确指定选择方式；`--check` 和 `--dry-run` 默认检查全部启用配置。预览和检查会在临时目录实际生成并格式化，但不写入目标目录；检查发现差异或任意生成失败时返回非零退出码。
+
 ### `dune init`
 
 初始化配置文件。
@@ -160,13 +171,15 @@ export default defineConfig({
 
 对于内部或未经批准共享的接口文档，建议仅在本地保留快照，并通过 `.gitignore` 排除对应输出目录中的 `swagger.json` 和 `swagger.bundle.json`。提交前检查原始文档及外部引用中是否包含凭据、内部地址或敏感示例数据。
 
+远程根文档需要认证时，可以在配置中使用 `remoteFetch: { headers: { Authorization: process.env.SWAGGER_TOKEN! }, timeout: 15000 }`，也支持自定义 fetch。此配置仅用于根文档，不会自动把凭据发给外部引用。外部引用单独由 `dereferenceSwaggerConfig.resolve.http` 控制；不要给不可信的引用服务器配置通用认证头。
+
 #### `output`
 
 - **类型**: `string`
 - **默认值**: `"./src/apis"`
 - **描述**: 生成代码的输出目录
 
-每个 API 配置应使用独立、不重叠的输出目录。生成阶段先下载、解析并在临时目录中生成代码；只有全部接口及格式化、快照保存成功，才会清理旧产物。下载、解析、生成或格式化失败时，原有输出会被保留或恢复。如果本地 Swagger 文件本身位于输出目录内，它及引用到的本地输入文件也会保留，不会被当成旧生成代码删除。
+每个 API 配置应使用独立、不重叠的输出目录。生成阶段先下载、解析并在临时目录中生成代码；只有全部接口及格式化、快照保存成功，才会替换旧产物。格式化命令接收临时生成目录（不是最终 output 路径）。生成清单 `.dune-codegen.json` 用来识别过时产物，建议提交到 Git；首次升级会识别旧代码的生成标记和远程 Swagger 保留名称。未标记的自定义文件（包括 .gitignore）会保留，路径冲突会报错而不会覆盖。下载、解析、生成或格式化失败时，原有输出会被保留或恢复。如果本地 Swagger 文件本身位于输出目录内，它及引用到的本地输入文件也会保留，不会被当成旧生成代码删除。
 
 #### `enableTs`
 

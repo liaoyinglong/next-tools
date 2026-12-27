@@ -5,10 +5,16 @@ import { cli } from './shared';
 //#region api 相关
 cli
   .command('generateApi', '生成 api 文件')
-  .example('dune generateApi')
-  .action(async () => {
+  .example('dune generateApi --all')
+  .option('--all', 'Generate all enabled API configs without prompting')
+  .option('--config <path>', 'Path to a config file')
+  .option('--only <output>', 'Select one enabled API config by output path')
+  .option('--dry-run', 'Preview changes without modifying output')
+  .option('--check', 'Fail if generated output differs')
+  .action(async (options) => {
     const { generateApi } = await import('./commands/generateApi');
-    await generateApi();
+    const result = await generateApi(options);
+    if (result.failed) process.exitCode = 1;
   });
 //#endregion
 

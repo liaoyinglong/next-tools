@@ -27,6 +27,21 @@ function objectPatternToExpression(
   );
 }
 
+// Computed/default patterns can capture local variables, invoke arbitrary
+// expressions, or produce an invalid ObjectExpression when reconstructed.
+function isSafePattern(pattern: t.ObjectPattern): boolean {
+  return pattern.properties.every((property) => {
+    if (t.isRestElement(property)) return t.isIdentifier(property.argument);
+    return (
+      !property.computed &&
+      !t.isIdentifier(property.key, { name: '__proto__' }) &&
+      !t.isStringLiteral(property.key, { value: '__proto__' }) &&
+      (t.isIdentifier(property.value) ||
+        (t.isObjectPattern(property.value) && isSafePattern(property.value)))
+    );
+  });
+}
+
 /**
  * 处理 store.useSnapshot() 的变量声明
  * 示例: const { a, c: { name } } = store.useSnapshot()
@@ -48,6 +63,7 @@ export function handleObjectPattern(path: NodePath<VariableDeclarator>) {
   // 检查是否为 store.useSnapshot 调用
   const callee = init.callee;
   if (
+    callee.computed ||
     !t.isIdentifier(callee.property) ||
     callee.property.name !== 'useSnapshot'
   ) {
@@ -60,6 +76,8 @@ export function handleObjectPattern(path: NodePath<VariableDeclarator>) {
     }
     return;
   }
+
+  if (!isSafePattern(id)) return;
 
   // 进入主流程
   const selectorName = path.scope.generateUidIdentifier('selector_');

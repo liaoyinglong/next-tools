@@ -1,11 +1,13 @@
 import { type Edit, Lang, type SgNode, parse } from '@ast-grep/napi';
 import MagicString from 'magic-string';
+import { collectShadows } from './shadowing';
 
 export type Dune2Consumer = 'server' | 'client';
 
 export interface TransformContext {
   filename: string;
   consumer: Dune2Consumer;
+  render: (node: SgNode) => string;
 }
 
 export interface TransformRule {
@@ -29,31 +31,96 @@ export function detectLang(filename: string): Lang {
   return Lang.JavaScript;
 }
 
-export function applyRules(
+type Candidate = {
+  node: SgNode;
+  start: number;
+  end: number;
+  rule: TransformRule;
+};
+const knownTransforms = new WeakMap<RuleTransform, TransformRule[]>();
+
+/** Compose substitutions from one AST. An outer match takes priority, but
+ * nested matches in the selected branch are rendered before it is inserted;
+ * nested matches in a discarded branch never appear in the output. */
+function composeRules(
   root: SgNode,
-  edits: Edit[],
   rules: TransformRule[],
-  context: TransformContext,
-): void {
-  const claimed: Array<[number, number]> = [];
-  for (const { pattern, replace } of rules) {
-    // 这里刻意用字符串 matcher：@ast-grep/napi (0.40.5) 没有暴露预编译好的
-    // pattern 句柄 —— pattern(lang, src) 只返回 { rule, language } 包装对象，
-    // findAll 也不接受 SgNode 作为 matcher，实测与直接传字符串同速（native 侧
-    // 每次调用都会编译一次）。所以别再包一层"预编译"，它不会省下任何工作。
-    for (const node of root.findAll(pattern)) {
+  filename: string,
+  consumer: Dune2Consumer,
+): Edit[] {
+  const candidates: Candidate[] = [];
+  const shadowed = collectShadows(root);
+  for (const rule of rules) {
+    const name = rule.pattern.slice(0, rule.pattern.indexOf('('));
+    for (const node of root.findAll(rule.pattern)) {
       const { start, end } = node.range();
-      if (claimed.some(([s, e]) => start.index < e && end.index > s)) continue;
-      claimed.push([start.index, end.index]);
-      edits.push(node.replace(replace(node, context)));
+      if (!shadowed(name, start.index))
+        candidates.push({ node, start: start.index, end: end.index, rule });
     }
   }
+  candidates.sort((a, b) => a.start - b.start || b.end - a.end);
+  function subset(start: number, end: number) {
+    const selected: Candidate[] = [];
+    let cursor = start;
+    for (const match of candidates) {
+      if (match.start < cursor || match.end > end) continue;
+      selected.push(match);
+      cursor = match.end;
+    }
+    return selected;
+  }
+  const context: TransformContext = {
+    filename,
+    consumer,
+    render(node) {
+      const { start, end } = node.range();
+      let cursor = start.index;
+      let result = '';
+      const source = node.text();
+      for (const match of subset(start.index, end.index)) {
+        result +=
+          source.slice(cursor - start.index, match.start - start.index) +
+          replacement(match);
+        cursor = match.end;
+      }
+      return result + source.slice(cursor - start.index);
+    },
+  };
+  function replacement(match: Candidate) {
+    const result = match.rule.replace(match.node, context);
+    const parent = match.node.parent()?.kind();
+    // Calls have high precedence; the substituted branch may be an arrow,
+    // function, conditional, sequence, etc. Group it in expression contexts
+    // where precedence or grammar could change.
+    return !parent ||
+      [
+        'variable_declarator',
+        'return_statement',
+        'arguments',
+        'pair',
+        'parenthesized_expression',
+        'export_statement',
+      ].includes(String(parent))
+      ? result
+      : `(${result})`;
+  }
+  const { start, end } = root.range();
+  return subset(start.index, end.index).map((match) =>
+    match.node.replace(replacement(match)),
+  );
 }
 
 export function createRuleTransform(rules: TransformRule[]): RuleTransform {
-  return (root, edits, filename, consumer = 'server') => {
-    applyRules(root, edits, rules, { filename, consumer });
+  const transform: RuleTransform = (
+    root,
+    edits,
+    filename,
+    consumer = 'server',
+  ) => {
+    edits.push(...composeRules(root, rules, filename, consumer));
   };
+  knownTransforms.set(transform, rules);
+  return transform;
 }
 
 export function collectTransformEdits(
@@ -62,9 +129,15 @@ export function collectTransformEdits(
   filename: string,
   consumer: Dune2Consumer,
 ): Edit[] {
-  const edits: Edit[] = [];
+  const edits = composeRules(
+    root,
+    transforms.flatMap((transform) => knownTransforms.get(transform) ?? []),
+    filename,
+    consumer,
+  );
   for (const transform of transforms) {
-    transform(root, edits, filename, consumer);
+    if (!knownTransforms.has(transform))
+      transform(root, edits, filename, consumer);
   }
   return edits;
 }

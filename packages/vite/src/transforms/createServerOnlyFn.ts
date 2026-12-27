@@ -6,9 +6,9 @@ const SERVER_ONLY_ERROR =
 const rules: TransformRule[] = [
   {
     pattern: 'createServerOnlyFn($F)',
-    replace: (m, { consumer }) =>
+    replace: (m, { consumer, render }) =>
       consumer === 'server'
-        ? m.getMatch('F')!.text()
+        ? render(m.getMatch('F')!)
         : `() => { throw new Error("${SERVER_ONLY_ERROR}"); }`,
   },
 ];

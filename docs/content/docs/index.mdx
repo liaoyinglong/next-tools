@@ -3,22 +3,23 @@ title: Next Tools
 description: 一套面向 React / Next.js 应用的工具集合，包含运行时工具库、CLI 代码生成器、Babel 与 Vite 编译期插件。
 ---
 
-# Next Tools
-
-一套面向 React / Next.js 应用的工具集合，包含运行时工具库、CLI 代码生成器、Babel 与 Vite 编译期插件。
+import { version as toolsVersion } from '../../../packages/tools/package.json';
+import { version as cliVersion } from '../../../packages/cli/package.json';
+import { version as babelVersion } from '../../../packages/babel/package.json';
+import { version as viteVersion } from '../../../packages/vite/package.json';
 
 ## 从哪里开始
 
-| 包                      | 解决的问题                             | 已发布版本                                                                                                                                                          |
-| ----------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [@dune2/tools](./tools) | React 应用运行时工具、请求、状态、存储 | <a href="https://www.npmjs.com/package/@dune2/tools"><img src="https://img.shields.io/npm/v/@dune2/tools" alt="npm 最新版本（tools）" width={90} height={20} /></a> |
-| [@dune2/cli](./cli)     | 从 Swagger/OpenAPI 生成类型安全客户端  | <a href="https://www.npmjs.com/package/@dune2/cli"><img src="https://img.shields.io/npm/v/@dune2/cli" alt="npm 最新版本（cli）" width={90} height={20} /></a>       |
-| [@dune2/babel](./babel) | 优化 store snapshot 订阅               | <a href="https://www.npmjs.com/package/@dune2/babel"><img src="https://img.shields.io/npm/v/@dune2/babel" alt="npm 最新版本（babel）" width={90} height={20} /></a> |
-| [@dune2/vite](./vite)   | 按构建环境裁剪同构函数                 | <a href="https://www.npmjs.com/package/@dune2/vite"><img src="https://img.shields.io/npm/v/@dune2/vite" alt="npm 最新版本（vite）" width={90} height={20} /></a>    |
+| 包                      | 解决的问题                             | 仓库版本（npm 链接）                                                    |
+| ----------------------- | -------------------------------------- | ----------------------------------------------------------------------- |
+| [@dune2/tools](./tools) | React 应用运行时工具、请求、状态、存储 | <a href="https://www.npmjs.com/package/@dune2/tools">{toolsVersion}</a> |
+| [@dune2/cli](./cli)     | 从 Swagger/OpenAPI 生成类型安全客户端  | <a href="https://www.npmjs.com/package/@dune2/cli">{cliVersion}</a>     |
+| [@dune2/babel](./babel) | 优化 store snapshot 订阅               | <a href="https://www.npmjs.com/package/@dune2/babel">{babelVersion}</a> |
+| [@dune2/vite](./vite)   | 按构建环境裁剪同构函数                 | <a href="https://www.npmjs.com/package/@dune2/vite">{viteVersion}</a>   |
 
 **第一次接入推荐从 [完整快速开始](./quick-start) 入手。** 有合成的 OpenAPI 文档、可运行的 React 页面和本地模拟 API，不需要真实业务后端。
 
-在线文档与 develop 分支同步，可能早于 npm 发版。以 npm 版本和对应发布说明判断已发布功能。
+版本读取自各包的 package.json，不依赖外部徽标服务。在线文档与 develop 分支同步，可能早于 npm 发版；点击版本号可查看 npm 上实际发布的版本及说明。
 
 ## 功能特性
 

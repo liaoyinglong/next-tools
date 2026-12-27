@@ -70,7 +70,8 @@ export class StorageHelper<V = any> {
     this.get();
     // Notify every subscriber of this store/key, including other helpers.
     const listeners = subscriptions.get(this.store)?.get(this.key);
-    if (listeners) for (const listener of [...listeners]) listener();
+    // Snapshot the subscriptions: callbacks can subscribe/unsubscribe during notification.
+    if (listeners) Array.from(listeners).forEach((listener) => listener());
   }
 
   remove(): void {

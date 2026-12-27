@@ -10,11 +10,8 @@ description: '@dune2/cli 是一个功能丰富的命令行工具集，主要用�
 ## 安装
 
 ```bash
-npm install @dune2/cli
-# 或者
-yarn add @dune2/cli
-# 或者
-pnpm add @dune2/cli
+pnpm add -D @dune2/cli oxfmt
+pnpm add @dune2/tools @tanstack/react-query
 ```
 
 ## 典型使用场景
@@ -345,21 +342,19 @@ export const apiV1UsersGetApi = new RequestBuilder<
 
 export namespace apiV1UsersGetApi {
   export interface Req {
-    pageNum: number;
-    pageSize: number;
+    pageNum?: number;
+    pageSize?: number;
     keyword?: string;
   }
 
   export interface Res {
-    code: number;
-    data: {
-      list: User[];
-      total: number;
-    };
-    message: string;
+    list: { id: string; name: string }[];
+    total: number;
   }
 }
 ```
+
+默认的响应 schema 转换器提取 `data` 字段，所以生成的 Res 是业务数据类型，而不是完整的响应 envelope。请求函数也应返回对应的业务数据；若需要完整 envelope，请配置 `responseSchemaTransformer: (schema) => schema` 并同步调整请求函数。
 
 ### 特殊功能
 
@@ -401,7 +396,8 @@ export const shopsShopIdOrdersPostApi = new RequestBuilder<
 1. 安装依赖：
 
 ```bash
-pnpm add @dune2/cli @dune2/tools
+pnpm add -D @dune2/cli oxfmt
+pnpm add @dune2/tools @tanstack/react-query
 ```
 
 2. 初始化配置：
@@ -416,6 +412,8 @@ pnpm dune init
 ```bash
 pnpm dune generateApi
 ```
+
+5. 实现共享的 `RequestBuilder.setRequestFn`，并给 React 根节点配置与 RequestBuilder 缓存操作一致的 QueryClientProvider。完整的 Fetch、请求认证、上传及 SSR 示例见[从零接入](./quick-start)。
 
 ## 故障排除
 

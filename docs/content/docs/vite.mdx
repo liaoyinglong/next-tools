@@ -23,9 +23,11 @@ import { defineConfig } from 'vite';
 import { dune2Vite } from '@dune2/vite';
 
 export default defineConfig({
-  plugins: [dune2Vite()],
+  plugins: [dune2Vite({ consumer: 'client' })],
 });
 ```
+
+上面适用于普通浏览器应用。不要在同时包含客户端和服务端构建的应用里无条件使用默认的 server 模式：请按下方环境工厂分别选择 consumer。
 
 ## 转换规则
 

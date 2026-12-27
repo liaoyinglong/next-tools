@@ -1,0 +1,186 @@
+---
+title: 从 Swagger 到 React 页面
+description: 使用 CLI、RequestBuilder、Fetch 与 TanStack Query 从零搭建类型安全的 API 客户端。
+---
+
+# 从 Swagger 到 React 页面
+
+下面是一条完整接入路径：OpenAPI JSON → `dune generateApi` → RequestBuilder → HTTP 传输 → React Query。
+
+## 1. 直接运行完整示例
+
+仓库中有一个只使用合成数据的示例，不需要连接你的业务服务器或提供真实凭据。
+
+```bash
+git clone https://github.com/liaoyinglong/next-tools
+cd next-tools
+# 按 .nvmrc 和 packageManager 使用仓库指定的 Node / pnpm
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm --filter cli-api-gen demo:dev
+```
+
+打开终端显示的本地地址。页面支持搜索用户（GET）、创建用户（POST）、文件上传（multipart）、错误提示。模拟 API 仅绑定本机；测试用的 demo-a / demo-b 都是假 token。
+
+```bash
+# 生成、类型检查、真实 HTTP 测试以及页面构建
+pnpm --filter cli-api-gen demo:check
+```
+
+源码：[example/cli-api-gen/demo](https://github.com/liaoyinglong/next-tools/tree/develop/example/cli-api-gen/demo)。
+
+## 2. 在已有 React 项目中安装
+
+```bash
+pnpm add -D @dune2/cli oxfmt
+pnpm add @dune2/tools @tanstack/react-query
+pnpm exec dune init
+```
+
+已有项目需要提供 React 和相应的 React DOM。安装其他 peer dependencies 时请按所使用的工具模块和包的 peerDependencies 配置。
+
+```ts
+// dune.config.ts
+import { defineConfig } from '@dune2/cli';
+
+export default defineConfig({
+  api: [
+    {
+      swaggerJSONPath: './swagger.json',
+      output: './src/apis',
+      codeFormatterCmd: 'oxfmt',
+    },
+  ],
+});
+```
+
+```bash
+pnpm exec dune generateApi
+```
+
+每个操作生成独立的文件，接口参数和业务响应都能在编辑器中获得类型提示。
+
+## 3. 配置实际请求
+
+CLI 默认从响应 schema 中提取 `data`，所以真实响应如果是 `{ code, data, message }`，传输函数也应该返回其中的 data。若后端本身返回裸数据，直接返回 JSON 即可；不要重复解包。
+
+```ts
+import { RequestBuilder, type RequestFnParams } from '@dune2/tools/rq';
+
+RequestBuilder.setRequestFn(
+  async <T>({
+    url,
+    method,
+    params,
+    data,
+    signal,
+    headers,
+  }: RequestFnParams): Promise<T> => {
+    const target = new URL(url!, window.location.origin);
+    for (const [key, value] of Object.entries(params ?? {})) {
+      if (value != null) target.searchParams.set(key, String(value));
+    }
+
+    const requestHeaders = new Headers(headers);
+    const token = getAccessToken(); // 复用项目自己的认证实现
+    if (token) requestHeaders.set('Authorization', `Bearer ${token}`);
+
+    let body: BodyInit | undefined;
+    if (data instanceof FormData) {
+      body = data; // 不手工指定 multipart Content-Type/boundary
+    } else if (data !== undefined) {
+      requestHeaders.set('Content-Type', 'application/json');
+      body = JSON.stringify(data);
+    }
+
+    const response = await fetch(target, {
+      method: method?.toUpperCase(),
+      headers: requestHeaders,
+      body,
+      signal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const result = (await response.json()) as {
+      code: number;
+      data: T;
+      message?: string;
+    };
+    if (result.code !== 0) throw new Error(result.message ?? 'API error');
+    return result.data;
+  },
+);
+```
+
+示例的 Fetch 适配器只处理简单查询参数；实际项目按后端约定实现数组、对象查询序列化、空响应和业务错误。Axios 同样可以作为 RequestBuilder 的 transport：将 url、method、params、data、headers、signal 转交 Axios，并返回与生成 Res 一致的数据。
+
+## 4. 接入 React Query
+
+```tsx
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from '@dune2/tools/rq';
+import { apiUsersGetApi } from './apis/api/users/get';
+import { apiUsersPostApi } from './apis/api/users/post';
+
+function Users() {
+  const users = apiUsersGetApi.useQuery({ keyword: '' });
+  const create = apiUsersPostApi.useMutation({
+    onSuccess: () => apiUsersGetApi.invalidateQuery(),
+  });
+
+  if (users.isPending) return <p>加载中</p>;
+  if (users.error) return <p>{users.error.message}</p>;
+
+  return (
+    <>
+      {users.data?.map((user) => (
+        <p key={user.id}>{user.name}</p>
+      ))}
+      <button onClick={() => create.mutate({ name: 'Alice' })}>新增</button>
+    </>
+  );
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <Users />
+    </QueryClientProvider>
+  );
+}
+```
+
+不需要手工构造 useQuery / mutationKey，已有生成的 API 实例已经封装这些细节。对于 multipart 接口，生成器会使用 FormData 作为输入类型：
+
+```ts
+const body = new FormData();
+body.set('file', file);
+await apiUploadPostApi.request(body);
+```
+
+## 5. SSR：隔离每一次请求
+
+浏览器可以使用包内共享的 queryClient；服务端不要把不同用户的缓存或认证 token 写入全局单例。每次 SSR 请求创建一个 QueryClient，并将请求所需的 transport 一起传入：
+
+```ts
+import { QueryClient } from '@tanstack/react-query';
+
+async function loadUsersForRequest(
+  requestFn: ReturnType<typeof createRequestFn>,
+) {
+  const queryClient = new QueryClient();
+  const users = await apiUsersGetApi.fetchQuery(
+    { keyword: '' },
+    { queryClient, requestFn },
+  );
+  // 在框架中使用该请求局部的 queryClient 做 dehydration / hydration。
+  return { users, queryClient };
+}
+```
+
+如果使用 RSC 条件导出，只调用无 React Hook 的 `request` / `requestWithConfig`。需要 QueryClient 的 SSR 预取可放在正常 React/Query 入口；更多工厂方案参阅 [RequestBuilder](./tools/request-builder)。
+
+## 还可以做什么
+
+- [CLI](./cli)：远程 Swagger、共享类型、参数映射、自定义生成配置。
+- [RequestBuilder](./tools/request-builder)：缓存、meta、QueryClient 工厂与 transport。
+- [Agent Skill](./tools/agent-skill)：在业务项目中让 Coding Agent 优先复用已有 API。

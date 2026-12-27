@@ -70,6 +70,20 @@ const response = await userApi.requestWithConfig({
 
 请求参数含必填项时，`request`、`useQuery`、`useSuspenseQuery`、`fetchQuery`、`prefetchQuery` 和 `ensureQueryData` 必须传入完整参数。无必填项的接口仍支持无参调用。依赖查询可在尚未拿到参数时显式调用 `useQuery(undefined, { enabled: false })`。缓存失效时可以省略参数以匹配接口前缀；自定义 queryKey 不会替代请求参数。
 
+升级提示：以前允许省略必填请求参数的调用现在会报 TypeScript 类型错误。请传入实际参数；如果参数尚未准备好，可以显式禁用查询，但不要在参数缺失时调用返回的 `refetch()`。例如，将查询放入只接收有效 ID 的子组件中：
+
+```tsx
+function UserDetail({ userId }: { userId?: string }) {
+  if (!userId) return <div>请选择用户</div>;
+  return <SelectedUser userId={userId} />;
+}
+
+function SelectedUser({ userId }: { userId: string }) {
+  const { data } = userDetailApi.useQuery({ userId });
+  return <div>{data?.name}</div>;
+}
+```
+
 ### useQuery - 数据查询
 
 ```tsx
@@ -525,22 +539,25 @@ interface RequestBuilderOptions<Req, Res> {
 
 ### 主要方法
 
+以下签名中的 `RequestArgs<Req, Options, Params = Req>` 表示一个条件参数元组：当 `undefined extends Req` 或 `{} extends Req` 时，参数为 `[params?: Params, options?: Options]`；否则为 `[params: Params, options?: Options]`。
+
 #### 请求方法
 
-- `request<P extends Req, T = Res>(params?: P, config?: RequestConfig): Promise<T>`
+- `request<P extends Req, T = Res>(...args: RequestArgs<Req, RequestConfig, P>): Promise<T>`
 - `requestWithConfig<T = Res>(config: RequestConfig): Promise<T>`
 
 #### 查询方法
 
-- `useQuery<T = Res>(params?: Req, options?: UseQueryOptions<T>)`
-- `useSuspenseQuery<T = Res>(params?: Req, options?: UseSuspenseQueryOptions<T>)`
+- `useQuery<TData = Res>(...args: RequestArgs<Req, UseQueryOptions<Res, TData>>)`
+- `useQuery<TData = Res>(params: undefined, options: UseQueryOptions<Res, TData> & { enabled: false })`：显式禁用查询时的额外调用形式。
+- `useSuspenseQuery<TData = Res>(...args: RequestArgs<Req, UseSuspenseQueryOptions<Res, TData>>)`
 - `useMutation(options?: UseMutationOptions<Res, unknown, Req>)`
 
 #### 缓存管理
 
-- `prefetchQuery(params?: Req, options?: FetchQueryOptions<Res>)`
-- `fetchQuery(params?: Req, options?: FetchQueryOptions<Res>)`
-- `ensureQueryData(params?: Req, options?: FetchQueryOptions<Res>)`
+- `prefetchQuery(...args: RequestArgs<Req, FetchQueryOptions<Res>>)`
+- `fetchQuery(...args: RequestArgs<Req, FetchQueryOptions<Res>>)`
+- `ensureQueryData(...args: RequestArgs<Req, FetchQueryOptions<Res>>)`
 - `getQueryData(params?: Req, option?: QueryClientBasic)`
 - `setQueryData(params?: Req, data?: Res, option?: QueryClientBasic)`
 - `invalidateQuery(params?: Req, options?: InvalidateOptions & QueryClientBasic)`

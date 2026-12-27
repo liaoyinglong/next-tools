@@ -258,13 +258,14 @@ async function generateOutput(
   apiConfig: ApiConfig,
   state: SwaggerParseState,
   options: GenerateApiOptions,
+  cwd: string,
 ) {
   const output = apiConfig.output!;
   const parent = path.dirname(output);
   // Refuse symlinked output ancestors (including the destination itself).
   for (
     let current = output;
-    current !== path.dirname(current);
+    current !== path.resolve(cwd) && current !== path.dirname(current);
     current = path.dirname(current)
   ) {
     const stat = await fs.lstat(current).catch((error) => {
@@ -500,7 +501,7 @@ export async function generateApi(options: GenerateApiOptions = {}) {
     try {
       // Download and parse before touching the existing output directory.
       const state = await parseSwagger(apiConfig);
-      const result = await generateOutput(apiConfig, state, options);
+      const result = await generateOutput(apiConfig, state, options, cwd);
       log.info(
         '%s 生成完成，共生成 %d 个请求，跳过 %d 个',
         apiConfig.swaggerJSONPath,

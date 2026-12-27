@@ -76,6 +76,17 @@ describe('built CLI', () => {
     expect(run(...args).status).toBe(0);
     expect(await fs.readdir(path.join(cwd, 'apis/users'))).toEqual(['get.ts']);
   });
+  it('formats with oxfmt even in gitignored generated directories', async () => {
+    await fs.writeFile(path.join(cwd, '.gitignore'), '*\n');
+    await fs.mkdir(path.join(cwd, '.git'));
+    const formatter = fileURLToPath(
+      new URL('../../../node_modules/.bin/oxfmt', import.meta.url),
+    );
+    await writeConfig([{ ...config, codeFormatterCmd: formatter }]);
+    await writeDoc({ '/users': { get: operation } });
+    expect(run().status).toBe(0);
+    expect(run('--check').status).toBe(0);
+  });
   it('rejects filename collisions and preserves user-owned files', async () => {
     await writeConfig([config]);
     await writeDoc({ '/users:search': { get: operation } });

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { createLogger } from '../../shared';
 import type { ApiConfig } from '../../shared/config';
 
@@ -19,6 +20,14 @@ function parseFormatterCommand(command: string) {
 
 async function runFormatter(command: string, outputDir: string) {
   const { file, args } = parseFormatterCommand(command);
+  // The staging directory only contains freshly generated code. In particular,
+  // oxfmt must not ignore it because the final API directory is gitignored.
+  if (
+    /^oxfmt(?:\.cmd|\.exe)?$/i.test(path.basename(file)) &&
+    !args.some((arg) => arg.startsWith('--no-ignore'))
+  ) {
+    args.push('--no-ignore');
+  }
   await new Promise<void>((resolve, reject) => {
     const child = spawn(file, [...args, outputDir], {
       shell: false,

@@ -1,5 +1,5 @@
-import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'path';
 import type { OpenAPIV3 } from 'openapi-types';
 import pMap from 'p-map';
@@ -8,6 +8,12 @@ import { ApiConfig, getConfig } from '../../shared/config';
 import { promptApiConfigEnable } from '../../shared/promptConfigEnable';
 import { asyncLocalStorage, type SwaggerParseState } from './context';
 import { runCodeFormatter } from './formatter';
+import {
+  prepareOwnership,
+  writeManifest,
+  restorePreserved,
+  matchesOutput,
+} from './ownership';
 import { parseSwagger } from './parseSwagger';
 import { generateApiRequestCode } from './requestCode';
 import {
@@ -19,7 +25,15 @@ import {
 
 const log = createLogger('generateApi');
 
-const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'patch'] as const;
+const HTTP_METHODS = [
+  'get',
+  'put',
+  'post',
+  'delete',
+  'patch',
+  'head',
+  'options',
+] as const;
 const CODEGEN_CONCURRENCY = 10;
 
 export { generateApiRequestCode } from './requestCode';
@@ -42,7 +56,10 @@ export function resolveOutputDir(cwd: string, output: string) {
 function sanitizeOutputSegment(segment: string) {
   // 文件名清洗需要匹配控制字符范围，属刻意用法
   // oxlint-disable-next-line no-control-regex
-  const sanitized = segment.replace(/[<>:"\\|?*\u0000-\u001F]/g, '_');
+  let sanitized = segment.replace(/[<>:"\\|?*\u0000-\u001F]/g, '_');
+  sanitized = sanitized.replace(/[. ]+$/, '_');
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(sanitized))
+    sanitized = '_' + sanitized;
   return sanitized === '.' || sanitized === '..' || sanitized.length === 0
     ? '_'
     : sanitized;
@@ -105,6 +122,36 @@ export async function generatePaths(
   if (!pathEntries.length) {
     log.error('%s 中没有可用的 paths，已跳过', apiConfig.swaggerJSONPath);
     return { hasPaths: false, generatedCount: 0, skippedCount: 0 };
+  }
+
+  const claimed = new Map<string, string>();
+  const dirs = new Set<string>();
+  for (const [url, item] of pathEntries) {
+    if (item?.trace) throw new Error(`Unsupported HTTP method TRACE: ${url}`);
+    for (const method of HTTP_METHODS) {
+      if (!item?.[method]) continue;
+      const file = resolveOperationOutputPath({
+        outputDir: apiConfig.output!,
+        url,
+        method,
+        enableTs: apiConfig.enableTs,
+      });
+      const key = file.toLowerCase();
+      if (claimed.has(key) || dirs.has(key))
+        throw new Error(`Output collision: ${method.toUpperCase()} ${url}`);
+      for (
+        let dir = path.dirname(key);
+        dir !== path.dirname(dir);
+        dir = path.dirname(dir)
+      ) {
+        if (claimed.has(dir))
+          throw new Error(
+            `Output collision: ${claimed.get(dir)} and ${method.toUpperCase()} ${url}`,
+          );
+        dirs.add(dir);
+      }
+      claimed.set(key, method.toUpperCase() + ' ' + url);
+    }
   }
 
   const shouldExtractSharedTypes = Boolean(
@@ -204,14 +251,38 @@ export async function generatePaths(
 }
 
 /** Generate into a sibling staging directory and retain the old output until
- * formatting and snapshot persistence have succeeded. The formatter still sees
- * the configured final output path, as it did before staging was introduced.
+ * formatting and snapshot persistence have succeeded. The formatter runs in
+ * the sibling staging directory so a failed formatter cannot affect old output.
  */
-async function generateOutput(apiConfig: ApiConfig, state: SwaggerParseState) {
+async function generateOutput(
+  apiConfig: ApiConfig,
+  state: SwaggerParseState,
+  options: GenerateApiOptions,
+  cwd: string,
+) {
   const output = apiConfig.output!;
   const parent = path.dirname(output);
-  await fs.mkdir(parent, { recursive: true });
-  const workDir = await fs.mkdtemp(path.join(parent, '.dune-codegen-'));
+  // Refuse symlinked output ancestors (including the destination itself).
+  for (
+    let current = output;
+    current !== path.resolve(cwd) && current !== path.dirname(current);
+    current = path.dirname(current)
+  ) {
+    const stat = await fs.lstat(current).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (stat?.isSymbolicLink())
+      throw new Error(`Output path contains a symlink: ${current}`);
+  }
+  const preview = options.dryRun || options.check;
+  if (!preview) await fs.mkdir(parent, { recursive: true });
+  const stagingParent = preview
+    ? await fs.stat(parent).then(
+        () => parent,
+        () => os.tmpdir(),
+      )
+    : parent;
+  const workDir = await fs.mkdtemp(path.join(stagingParent, '.dune-codegen-'));
   const staged = path.join(workDir, 'next');
   const previous = path.join(workDir, 'previous');
   let previousMoved = false;
@@ -235,6 +306,52 @@ async function generateOutput(apiConfig: ApiConfig, state: SwaggerParseState) {
       .filter((file) => path.isAbsolute(file) && isPathInside(output, file))
       .map((file) => path.relative(output, file));
 
+    // Snapshots are written only after formatting. Reserve their names up front
+    // for ownership/conflict checks, then write the actual contents later.
+    const snapshots = [
+      ['swagger.json', state.remoteSwaggerSnapshot],
+      ['swagger.bundle.json', state.remoteBundleSnapshot],
+    ] as const;
+    for (const [name, content] of snapshots) {
+      if (content !== undefined)
+        await fs.writeFile(path.join(staged, name), content, { flag: 'wx' });
+    }
+    const ownership = await prepareOwnership(
+      output,
+      staged,
+      localInputs,
+      state.remoteSwaggerSnapshot !== undefined,
+    );
+    for (const [name, content] of snapshots) {
+      if (content !== undefined) await fs.unlink(path.join(staged, name));
+    }
+    if (!(await runCodeFormatter({ ...apiConfig, output: staged })))
+      throw new Error('格式化失败');
+    for (const [name, content] of snapshots) {
+      if (content !== undefined)
+        await fs.writeFile(path.join(staged, name), content, { flag: 'wx' });
+    }
+    await writeManifest(staged, ownership.next);
+
+    if (preview) {
+      const unchanged = await matchesOutput(
+        output,
+        staged,
+        ownership.old,
+        ownership.preserved,
+      );
+      log.info(
+        '%s: %s',
+        output,
+        unchanged ? 'up to date' : 'generated output differs',
+      );
+      if (options.check && !unchanged)
+        throw new Error('Generated output is out of date');
+      return result;
+    }
+
+    // Complete the directory before publishing, including .gitignore and local inputs.
+    await restorePreserved(output, staged, ownership.preserved);
     try {
       await fs.rename(output, previous);
       previousMoved = true;
@@ -243,36 +360,6 @@ async function generateOutput(apiConfig: ApiConfig, state: SwaggerParseState) {
     }
     await fs.rename(staged, output);
     published = true;
-
-    if (!(await runCodeFormatter(apiConfig))) {
-      throw new Error('格式化失败');
-    }
-
-    // Preserve local inputs and original remote JSON after formatting, so a
-    // formatter cannot rewrite the source snapshot.
-    for (const file of new Set(localInputs)) {
-      const target = path.join(output, file);
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.copyFile(
-        path.join(previous, file),
-        target,
-        constants.COPYFILE_EXCL,
-      );
-    }
-    if (state.remoteSwaggerSnapshot !== undefined) {
-      await fs.writeFile(
-        path.join(output, 'swagger.json'),
-        state.remoteSwaggerSnapshot,
-        { flag: 'wx' },
-      );
-    }
-    if (state.remoteBundleSnapshot !== undefined) {
-      await fs.writeFile(
-        path.join(output, 'swagger.bundle.json'),
-        state.remoteBundleSnapshot,
-        { flag: 'wx' },
-      );
-    }
 
     if (state.remoteSwaggerSnapshot !== undefined) {
       log.info('已保存 Swagger 快照 %s', path.join(output, 'swagger.json'));
@@ -306,9 +393,28 @@ async function generateOutput(apiConfig: ApiConfig, state: SwaggerParseState) {
   }
 }
 
-export async function generateApi() {
-  const config = await getConfig();
-  const selectedConfigs = await promptApiConfigEnable(config.api);
+export interface GenerateApiOptions {
+  all?: boolean;
+  config?: string;
+  only?: string;
+  dryRun?: boolean;
+  check?: boolean;
+}
+
+export async function generateApi(options: GenerateApiOptions = {}) {
+  const config = await getConfig(options.config);
+  const enabled = (config.api ?? []).filter((item) => item.enabled !== false);
+  if (options.all && options.only)
+    throw new Error('--all and --only cannot be combined');
+  const selectedConfigs = options.only
+    ? enabled.filter((item) => item.output === options.only)
+    : options.all || options.dryRun || options.check || enabled.length <= 1
+      ? enabled
+      : await promptApiConfigEnable(enabled);
+  if (options.only && selectedConfigs.length !== 1)
+    throw new Error(
+      'No unique enabled API config matches --only ' + options.only,
+    );
   const apiConfigs = selectedConfigs.filter((apiConfig) => {
     if (!apiConfig.output) {
       log.error('配置 %s 缺少 output，已跳过', apiConfig.swaggerJSONPath);
@@ -324,13 +430,13 @@ export async function generateApi() {
 
   if (!apiConfigs.length) {
     log.info('没有需要生成的 API 配置，生成流程结束');
-    return;
+    return { failed: skippedConfigCount };
   }
 
   log.info('本次将生成 %d 个 API 配置', apiConfigs.length);
 
   let totalSuccessCount = 0;
-  let totalFailedCount = 0;
+  let totalFailedCount = skippedConfigCount;
   const startedAt = Date.now();
 
   const preparedConfigs: ApiConfig[] = [];
@@ -383,7 +489,7 @@ export async function generateApi() {
       totalFailedCount,
       Date.now() - startedAt,
     );
-    return;
+    return { failed: totalFailedCount };
   }
 
   for (const apiConfig of preparedConfigs) {
@@ -395,7 +501,7 @@ export async function generateApi() {
     try {
       // Download and parse before touching the existing output directory.
       const state = await parseSwagger(apiConfig);
-      const result = await generateOutput(apiConfig, state);
+      const result = await generateOutput(apiConfig, state, options, cwd);
       log.info(
         '%s 生成完成，共生成 %d 个请求，跳过 %d 个',
         apiConfig.swaggerJSONPath,
@@ -416,4 +522,5 @@ export async function generateApi() {
     totalFailedCount,
     Date.now() - startedAt,
   );
+  return { failed: totalFailedCount };
 }

@@ -120,6 +120,14 @@ export interface ApiConfig {
    * 配置 dereference 的参数
    */
   dereferenceSwaggerConfig?: SwaggerParser.Options;
+
+  /** Root remote document only. Prefer these headers for credentials that
+   * should not be sent to external $ref resolver hosts. */
+  remoteFetch?: {
+    headers?: Record<string, string>;
+    timeout?: number;
+    fetch?: typeof globalThis.fetch;
+  };
 }
 
 export interface Config {

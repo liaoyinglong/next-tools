@@ -31,9 +31,19 @@ function isParsedDocument(value: unknown): value is ParsedDocument {
 async function fetchRemoteDocument(
   url: string,
   options: SwaggerParser.Options,
+  remoteFetch?: ApiConfig['remoteFetch'],
 ): Promise<{ document: ParsedDocument; url: string }> {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(getHttpTimeout(options)),
+  const http = options.resolve?.http;
+  if (http === false) throw new Error('HTTP resolution is disabled');
+  const res = await (remoteFetch?.fetch ?? fetch)(url, {
+    headers:
+      remoteFetch?.headers ??
+      (http && typeof http === 'object' && 'headers' in http
+        ? (http.headers as Record<string, string>)
+        : undefined),
+    signal: AbortSignal.timeout(
+      remoteFetch?.timeout ?? getHttpTimeout(options),
+    ),
   });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} ${res.statusText}`);
@@ -70,7 +80,11 @@ export async function parseSwagger(
 
   const isRemoteUrl = /^https?:\/\//.test(apiConfig.swaggerJSONPath);
   const remote = isRemoteUrl
-    ? await fetchRemoteDocument(apiConfig.swaggerJSONPath, dereferenceConfig)
+    ? await fetchRemoteDocument(
+        apiConfig.swaggerJSONPath,
+        dereferenceConfig,
+        apiConfig.remoteFetch,
+      )
     : undefined;
   const remoteDocument = remote?.document;
   // bundle() and normalization can mutate the schema; capture the original

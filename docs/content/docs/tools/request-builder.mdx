@@ -68,21 +68,22 @@ const response = await userApi.requestWithConfig({
 
 ## React Hooks 集成
 
-请求参数含必填项时，`request`、`useQuery`、`useSuspenseQuery`、`fetchQuery`、`prefetchQuery` 和 `ensureQueryData` 必须传入完整参数。无必填项的接口仍支持无参调用。依赖查询可在尚未拿到参数时显式调用 `useQuery(undefined, { enabled: false })`。缓存失效时可以省略参数以匹配接口前缀；自定义 queryKey 不会替代请求参数。
+请求参数含必填项时，`request`、`useSuspenseQuery`、`fetchQuery`、`prefetchQuery` 和 `ensureQueryData` 必须传入完整参数。无必填项的接口仍支持无参调用。缓存失效时可以省略参数以匹配接口前缀；自定义 queryKey 不会替代请求参数。
 
-升级提示：以前允许省略必填请求参数的调用现在会报 TypeScript 类型错误。请传入实际参数；如果参数尚未准备好，可以显式禁用查询，但不要在参数缺失时调用返回的 `refetch()`。例如，将查询放入只接收有效 ID 的子组件中：
+`useQuery` 还支持依赖查询：参数未准备好时，显式传入 `enabled: false` 或与参数是否可用同步的布尔值。调用方应保证参数缺失时查询处于禁用状态，不要在此时手动调用 `refetch()`。没有显式禁用条件的必填参数仍不能省略。
 
 ```tsx
 function UserDetail({ userId }: { userId?: string }) {
-  if (!userId) return <div>请选择用户</div>;
-  return <SelectedUser userId={userId} />;
-}
+  const { data } = userDetailApi.useQuery(userId ? { userId } : undefined, {
+    enabled: !!userId,
+  });
 
-function SelectedUser({ userId }: { userId: string }) {
-  const { data } = userDetailApi.useQuery({ userId });
+  if (!userId) return <div>请选择用户</div>;
   return <div>{data?.name}</div>;
 }
 ```
+
+默认查询、使用自定义 queryKey 的查询和默认 mutation 都通过实例的 `request()` 发起请求，因而子类对该方法的重写仍然有效。显式提供自己的 `queryFn` 或 `mutationFn` 则由调用方负责请求行为。
 
 ### useQuery - 数据查询
 
@@ -549,7 +550,7 @@ interface RequestBuilderOptions<Req, Res> {
 #### 查询方法
 
 - `useQuery<TData = Res>(...args: RequestArgs<Req, UseQueryOptions<Res, TData>>)`
-- `useQuery<TData = Res>(params: undefined, options: UseQueryOptions<Res, TData> & { enabled: false })`：显式禁用查询时的额外调用形式。
+- `useQuery<TData = Res>(params: Req | undefined, options: UseQueryOptions<Res, TData> & { enabled: boolean })`：依赖查询的调用形式；普通类型推导下不允许用字面量 `true` 请求可能缺失的必填参数，动态布尔值须由调用方与参数是否可用保持一致。
 - `useSuspenseQuery<TData = Res>(...args: RequestArgs<Req, UseSuspenseQueryOptions<Res, TData>>)`
 - `useMutation(options?: UseMutationOptions<Res, unknown, Req>)`
 

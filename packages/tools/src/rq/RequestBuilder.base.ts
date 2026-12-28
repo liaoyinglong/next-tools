@@ -176,13 +176,6 @@ export class RequestBuilderBase<Req = any, Res = any> {
    */
   request<P extends Req, T = Res>(...args: RequestArgs<Req, RequestConfig, P>) {
     const [params, config] = args;
-    return this.requestWithParams<T>(params, config);
-  }
-
-  protected requestWithParams<T = Res>(
-    params: Req | undefined,
-    config?: RequestConfig,
-  ) {
     const method = this.options.method!;
     const parts = this.options.toRequest
       ? this.options.toRequest(params as Req)

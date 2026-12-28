@@ -20,6 +20,7 @@ import type {
   QueryClientBasic,
   RequestBuilderOptions,
   RequestArgs,
+  RequestConfig,
   UseSuspenseQueryOptions,
   UseQueryOptions,
 } from './options';
@@ -50,24 +51,35 @@ export class RequestBuilder<Req = any, Res = any> extends RequestBuilderBase<
 
   private queryFnFor(params: Req | undefined) {
     return <T = Res>(ctx: QueryFunctionContext): Promise<T> =>
-      this.requestWithParams<T>(params, {
-        signal: ctx.signal,
-        meta: ctx.meta,
-        requestFn: ctx.meta?.['requestFn'] as never,
-      });
+      // Query keys are runtime values; keep dispatch through the public
+      // request() method so subclasses can still intercept every request.
+      this.request<Req, T>(
+        ...([
+          params,
+          {
+            signal: ctx.signal,
+            meta: ctx.meta,
+            requestFn: ctx.meta?.['requestFn'] as never,
+          },
+        ] as RequestArgs<Req, RequestConfig>),
+      );
   }
 
   /**
    * 对 useQuery 的封装
    * 获取数据的时候可以直接调用这个
+   * 依赖查询允许动态 enabled；参数缺失时调用方必须禁用查询，
+   * 不要在参数尚未准备好时手动 refetch。
    * @see https://tanstack.com/query/v4/docs/guides/queries
    */
-  useQuery<TData = Res>(
+  useQuery<TData = Res, TEnabled extends boolean = boolean>(
     ...args:
       | RequestArgs<Req, UseQueryOptions<Res, TData>>
       | [
-          params: undefined,
-          options: UseQueryOptions<Res, TData> & { enabled: false },
+          params: Req | undefined,
+          options: UseQueryOptions<Res, TData> & {
+            enabled: TEnabled & ([TEnabled] extends [true] ? never : unknown);
+          },
         ]
   ) {
     const [params, options] = args;
@@ -190,10 +202,15 @@ export class RequestBuilder<Req = any, Res = any> extends RequestBuilderBase<
 
   private getMutationFn(config?: Basic) {
     return (params: Req) =>
-      this.requestWithParams(params, {
-        ...config,
-        meta: this.normalizeMeta(config),
-      });
+      this.request(
+        ...([
+          params,
+          {
+            ...config,
+            meta: this.normalizeMeta(config),
+          },
+        ] as RequestArgs<Req, RequestConfig>),
+      );
   }
 
   /**

@@ -5,9 +5,6 @@ export interface Address {
   city: string;
 }
 
-/** 订单分页 */
-export type OrderPagination = OrderPaginationShape;
-
 export interface OrderPaginationShape {
   /** 每页数量 */
   size: number;
@@ -26,6 +23,3 @@ export interface User {
   name: string;
   address: Address;
 }
-
-/** 用户分页 */
-export type UserPagination = OrderPaginationShape;

@@ -58,14 +58,10 @@ describe('selective shared types full generated fixture', () => {
       expect(shared).not.toMatch(
         /interface (ProfileOnly|UserIdentifier|OrderIdentifier|ReqModel|Node|Unused)\b/,
       );
-      expect(shared).toContain(
-        'export type UserPagination = OrderPaginationShape;',
+      expect(shared).not.toMatch(
+        /\b(UserPagination|OrderPagination)\b(?!Shape)/,
       );
-      expect(shared).toContain(
-        'export type OrderPagination = OrderPaginationShape;',
-      );
-      expect(shared).toContain('/** 用户分页 */');
-      expect(shared).toContain('/** 订单分页 */');
+      expect(shared).toContain('export interface OrderPaginationShape');
 
       const profile = await read('profile/post.ts');
       expect(profile.match(/export interface ProfileOnly\b/g)).toHaveLength(1);

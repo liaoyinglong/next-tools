@@ -362,7 +362,6 @@ export function planSharedTypes(
     registry.syntheticSchemas.set(ref, schema);
     registry.sharedRefs.add(ref);
     for (const named of group.named) {
-      registry.sharedRefs.add(named);
       registry.aliases.set(named, ref);
     }
     for (const inline of group.inline)
@@ -373,9 +372,10 @@ export function planSharedTypes(
   const queue = [...registry.sharedRefs];
   for (let i = 0; i < queue.length; i++) {
     for (const ref of getEdges(queue[i]!)) {
-      if (ensureRef(ref) && !registry.sharedRefs.has(ref)) {
-        registry.sharedRefs.add(ref);
-        queue.push(ref);
+      const targetRef = registry.aliases.get(ref) ?? ref;
+      if (ensureRef(targetRef) && !registry.sharedRefs.has(targetRef)) {
+        registry.sharedRefs.add(targetRef);
+        queue.push(targetRef);
       }
     }
   }
@@ -384,7 +384,7 @@ export function planSharedTypes(
   used.add('Req');
   used.add('Res');
   for (const [ref, name] of registry.refToTypeName) {
-    if (registry.sharedRefs.has(ref)) continue;
+    if (registry.sharedRefs.has(ref) || registry.aliases.has(ref)) continue;
     let localName = name;
     if (name === 'Req' || name === 'Res') {
       let suffix = 1;
@@ -408,12 +408,16 @@ function makeSentinelReplacer(registry: SharedTypesRegistry) {
   const expressions = new Map<string, string>();
   const imported = new Set<string>();
   function replacement(ref: string) {
-    const name = registry.refToTypeName.get(ref);
+    const targetRef =
+      registry.aliases.has(ref) && !registry.sharedRefs.has(ref)
+        ? registry.aliases.get(ref)!
+        : ref;
+    const name = registry.refToTypeName.get(targetRef);
     if (!name) return undefined;
-    const shared = registry.sharedRefs.has(ref);
+    const shared = registry.sharedRefs.has(targetRef);
     const expression = shared
       ? `${SHARED_TYPES_NAMESPACE}.${name}`
-      : (registry.localNames.get(ref) ?? name);
+      : (registry.localNames.get(targetRef) ?? name);
     if (shared) imported.add(name);
     let sentinel = expressions.get(expression);
     if (!sentinel) {
@@ -498,15 +502,21 @@ function generateDefinitions(
     if (Array.isArray(node)) return node.map(rewrite);
     const record = node as Record<string, unknown>;
     const ref = record.$ref;
-    if (typeof ref === 'string' && nameOf(ref)) {
-      const rest = Object.fromEntries(
-        Object.entries(record)
-          .filter(([key]) => key !== '$ref')
-          .map(([key, value]) => [key, rewrite(value)]),
-      );
-      if (local && registry.sharedRefs.has(ref))
-        return { ...rest, ...replacement(ref) };
-      return { ...rest, $ref: '#/$defs/' + nameOf(ref) };
+    if (typeof ref === 'string') {
+      const targetRef =
+        registry.aliases.has(ref) && !registry.sharedRefs.has(ref)
+          ? registry.aliases.get(ref)!
+          : ref;
+      if (nameOf(targetRef)) {
+        const rest = Object.fromEntries(
+          Object.entries(record)
+            .filter(([key]) => key !== '$ref')
+            .map(([key, value]) => [key, rewrite(value)]),
+        );
+        if (local && registry.sharedRefs.has(targetRef))
+          return { ...rest, ...replacement(targetRef) };
+        return { ...rest, $ref: '#/$defs/' + nameOf(targetRef) };
+      }
     }
     return Object.fromEntries(
       Object.entries(record).map(([key, value]) => [key, rewrite(value)]),
@@ -560,7 +570,7 @@ export function generateLocalTypesCode(
   apiConfig: ApiConfig,
 ) {
   const refs = [...(registry.ownerRefs.get(owner) ?? [])].filter(
-    (ref) => !registry.sharedRefs.has(ref),
+    (ref) => !registry.sharedRefs.has(ref) && !registry.aliases.has(ref),
   );
   return generateDefinitions(parsed, registry, refs, apiConfig, true);
 }

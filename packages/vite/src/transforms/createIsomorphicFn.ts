@@ -10,23 +10,27 @@ import { createRuleTransform, type TransformRule } from './shared';
 const rules: TransformRule[] = [
   {
     pattern: 'createIsomorphicFn().server($S).client($C)',
-    replace: (m, { consumer }) =>
-      consumer === 'server' ? m.getMatch('S')!.text() : m.getMatch('C')!.text(),
+    replace: (m, { consumer, render }) =>
+      consumer === 'server'
+        ? render(m.getMatch('S')!)
+        : render(m.getMatch('C')!),
   },
   {
     pattern: 'createIsomorphicFn().client($C).server($S)',
-    replace: (m, { consumer }) =>
-      consumer === 'server' ? m.getMatch('S')!.text() : m.getMatch('C')!.text(),
+    replace: (m, { consumer, render }) =>
+      consumer === 'server'
+        ? render(m.getMatch('S')!)
+        : render(m.getMatch('C')!),
   },
   {
     pattern: 'createIsomorphicFn().server($S)',
-    replace: (m, { consumer }) =>
-      consumer === 'server' ? m.getMatch('S')!.text() : '() => {}',
+    replace: (m, { consumer, render }) =>
+      consumer === 'server' ? render(m.getMatch('S')!) : '() => {}',
   },
   {
     pattern: 'createIsomorphicFn().client($C)',
-    replace: (m, { consumer }) =>
-      consumer === 'client' ? m.getMatch('C')!.text() : '() => {}',
+    replace: (m, { consumer, render }) =>
+      consumer === 'client' ? render(m.getMatch('C')!) : '() => {}',
   },
   {
     pattern: 'createIsomorphicFn()',

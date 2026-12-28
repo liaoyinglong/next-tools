@@ -48,8 +48,8 @@ function createPlugin(options: Dune2ViteOptions = {}): Plugin {
         // parseAsync 在线程池解析，避免大文件阻塞事件循环
         const root = (await parseAsync(detectLang(id), code)).root();
 
-        // These transforms target independent call expressions, so one AST
-        // scan and one commit avoids reparsing after each transform.
+        // Compose nested branch replacements on the same AST to preserve
+        // evaluation order and generate a map from the original source.
         const edits = collectTransformEdits(root, TRANSFORMS, id, consumer);
 
         if (edits.length === 0) return null;

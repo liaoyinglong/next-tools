@@ -51,14 +51,17 @@ export function handleIdentifierSnapshot(path: NodePath<VariableDeclarator>) {
   {
     // 获取变量的绑定信息，用于查找所有引用
     const binding = path.scope.getOwnBinding(id.name);
+    if (!binding?.constant) return;
 
     // 存储所有有效的成员表达式访问
     const arr: ValidMemberExpressionMatch[] = [];
 
     // 第一次遍历：收集所有有效的成员表达式
     binding?.referencePaths.forEach((refPath) => {
-      const { memberExprStart, nodePath, accessKey } =
-        findMemberExpression(refPath);
+      const { memberExprStart, nodePath, accessKey } = findMemberExpression(
+        refPath,
+        path,
+      );
       if (memberExprStart && nodePath && accessKey) {
         arr.push({ memberExprStart, nodePath, accessKey });
       }
@@ -166,7 +169,11 @@ function handleSnapshotMemberInitializer(path: NodePath<VariableDeclarator>) {
   if (!t.isMemberExpression(init) && !t.isOptionalMemberExpression(init)) {
     return false;
   }
-  if (init.computed || !t.isIdentifier(init.property)) {
+  if (
+    init.computed ||
+    !t.isIdentifier(init.property) ||
+    init.property.name === '__proto__'
+  ) {
     return false;
   }
   const snapshotCall = getUseSnapshotCall(init.object);
@@ -214,6 +221,7 @@ function getUseSnapshotCall(
     return null;
   }
   if (
+    callee.computed ||
     !t.isIdentifier(callee.property) ||
     callee.property.name !== 'useSnapshot'
   ) {
@@ -256,10 +264,33 @@ function insertSelector(
  *   accessKey - 完整的访问路径字符串
  * }
  */
-function findMemberExpression(path: NodePath): MemberExpressionResult {
+function findMemberExpression(
+  path: NodePath,
+  declaration: NodePath,
+): MemberExpressionResult {
   let current: NodePath | null = path;
   let memberExprStart: MemberAccessor['node'] | undefined;
   let accessKey = '';
+  const declarationFunction = declaration.getFunctionParent();
+  // Accesses in a branch or deferred callback must not be eagerly evaluated
+  // by a hoisted selector. Select the first property and leave the rest of
+  // the expression in its original control-flow context.
+  let guarded = path.getFunctionParent() !== declarationFunction;
+  for (
+    let ancestor = path.parentPath;
+    ancestor && ancestor !== declarationFunction;
+    ancestor = ancestor.parentPath
+  ) {
+    if (
+      ancestor.isLogicalExpression() ||
+      ancestor.isConditionalExpression() ||
+      ancestor.isIfStatement() ||
+      ancestor.isSwitchStatement() ||
+      ancestor.isTryStatement() ||
+      ancestor.isLoop()
+    )
+      guarded = true;
+  }
 
   while (current?.parentPath) {
     const parent: NodePath = current.parentPath;
@@ -267,24 +298,50 @@ function findMemberExpression(path: NodePath): MemberExpressionResult {
 
     if (
       (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) &&
-      t.isIdentifier(node.property)
+      node.object === current.node &&
+      !node.computed &&
+      t.isIdentifier(node.property) &&
+      node.property.name !== '__proto__'
     ) {
       // 如果该成员表达式是 CallExpression 的 callee，说明是方法调用，停止收集
       const grandParent = parent.parentPath;
       if (
         grandParent &&
-        t.isCallExpression(grandParent.node) &&
-        grandParent.node.callee === node
+        (t.isCallExpression(grandParent.node) ||
+          t.isOptionalCallExpression(grandParent.node) ||
+          t.isTaggedTemplateExpression(grandParent.node)) &&
+        ('callee' in grandParent.node
+          ? grandParent.node.callee === node
+          : grandParent.node.tag === node)
       ) {
         break;
       }
       memberExprStart = node;
       current = parent;
       accessKey += '.' + node.property.name;
+      if (guarded) break;
     } else {
       break; // 如果不是成员表达式，立即停止向上查找
     }
   }
 
+  // A write (including a nested property write) must still target the
+  // original snapshot; replacing the lvalue with a selector result is unsafe.
+  let access = current;
+  while (
+    access?.parentPath &&
+    (access.parentPath.isMemberExpression() ||
+      access.parentPath.isOptionalMemberExpression())
+  )
+    access = access.parentPath;
+  const parent = access?.parentPath;
+  if (
+    parent &&
+    ((parent.isAssignmentExpression() && parent.node.left === access?.node) ||
+      parent.isUpdateExpression() ||
+      parent.isUnaryExpression({ operator: 'delete' }))
+  ) {
+    return { memberExprStart: undefined, nodePath: null, accessKey: '' };
+  }
   return { memberExprStart, nodePath: current, accessKey };
 }

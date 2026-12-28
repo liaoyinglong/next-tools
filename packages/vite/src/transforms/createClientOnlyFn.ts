@@ -6,9 +6,9 @@ const CLIENT_ONLY_ERROR =
 const rules: TransformRule[] = [
   {
     pattern: 'createClientOnlyFn($F)',
-    replace: (m, { consumer }) =>
+    replace: (m, { consumer, render }) =>
       consumer === 'client'
-        ? m.getMatch('F')!.text()
+        ? render(m.getMatch('F')!)
         : `() => { throw new Error("${CLIENT_ONLY_ERROR}"); }`,
   },
 ];

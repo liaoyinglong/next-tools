@@ -203,6 +203,30 @@ describe('@dune2/vite plugin', () => {
     });
   });
 
+  describe('complete semantic transformation fixtures', () => {
+    const cases = [
+      { caseName: 'semantic-nested', ext: 'js' },
+      { caseName: 'semantic-precedence', ext: 'js' },
+      { caseName: 'semantic-shadowing', ext: 'js' },
+      { caseName: 'semantic-typed-shadowing', ext: 'ts' },
+    ] as const;
+
+    describe.each(cases)('$caseName', ({ caseName, ext }) => {
+      it.each(['client', 'server'] as const)(
+        'matches the entire %s output',
+        async (consumer) => {
+          await expectFixture({
+            caseName,
+            id: `/abs/path/${caseName}.${ext}`,
+            inputFile: `input.${ext}`,
+            expectedFile: `output.${consumer}.${ext}`,
+            options: { consumer },
+          });
+        },
+      );
+    });
+  });
+
   it('transforms JSX-bearing .tsx through the Tsx grammar', async () => {
     await expectFixture({
       caseName: 'jsx-server',

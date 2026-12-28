@@ -14,6 +14,7 @@ export const ordersSearchPostApi = new RequestBuilder<
 });
 
 export namespace ordersSearchPostApi {
+  /** 订单分页 */
   export type Req = __DuneSharedTypes.OrderPaginationShape;
 
   /** 订单搜索结果 */

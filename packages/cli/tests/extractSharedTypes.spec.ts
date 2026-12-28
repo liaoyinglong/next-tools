@@ -571,3 +571,89 @@ it('keeps structurally similar but differently constrained models separate and s
     await fs.readFile(path.join(output, 'large/get.ts'), 'utf8'),
   ).toContain('export interface Large');
 });
+
+it('retains omitted shared alias descriptions on nested properties without overriding local documentation', async () => {
+  const output = path.join(tmpDir, 'apis');
+  const ref = (name: string, description?: string) => ({
+    $ref: '#/components/schemas/' + name,
+    ...(description === undefined ? {} : { description }),
+  });
+  const page = (description: string) => ({
+    type: 'object',
+    description,
+    properties: { page: { type: 'integer', description: '页码' } },
+    required: ['page'],
+  });
+  const op = (schema: object) => ({
+    responses: {
+      200: { description: 'ok', content: { 'application/json': { schema } } },
+    },
+  });
+  const doc = {
+    openapi: '3.0.0',
+    info: { title: 'Description regression', version: '1' },
+    components: {
+      schemas: {
+        DirectPage: page('直接分页'),
+        NestedPage: page('嵌套分页'),
+        InlinePage: page('内联分页'),
+        Wrapper: {
+          type: 'object',
+          properties: {
+            inherited: ref('NestedPage'),
+            override: ref('NestedPage', '局部描述'),
+          },
+        },
+      },
+    },
+    paths: {
+      '/direct': { get: op(ref('DirectPage')) },
+      '/wrapped': { get: op(ref('Wrapper')) },
+      '/inline': {
+        get: op({
+          type: 'object',
+          properties: {
+            inherited: ref('InlinePage'),
+            override: ref('InlinePage', '内联局部描述'),
+          },
+        }),
+      },
+    },
+  };
+  expect(
+    await generatePaths(
+      apiConfigNormalizer({
+        swaggerJSONPath: 'x.json',
+        output,
+        extractSharedTypes: true,
+      }),
+      makeState(doc),
+    ),
+  ).toEqual({ hasPaths: true, generatedCount: 3, skippedCount: 0 });
+  const shared = await fs.readFile(path.join(output, 'shared.ts'), 'utf8');
+  expect(shared).toContain('export interface DirectPageShape');
+  expect(shared).not.toMatch(
+    /export type (DirectPage|NestedPage|InlinePage)\b/,
+  );
+  const direct = await fs.readFile(path.join(output, 'direct/get.ts'), 'utf8');
+  expect(direct).toMatch(
+    /\/\*\* 直接分页 \*\/\s+export type Res = __DuneSharedTypes\.DirectPageShape;/,
+  );
+  const wrapped = await fs.readFile(
+    path.join(output, 'wrapped/get.ts'),
+    'utf8',
+  );
+  expect(wrapped).toMatch(
+    /\/\*\* 嵌套分页 \*\/\s+inherited\?: __DuneSharedTypes\.DirectPageShape;/,
+  );
+  expect(wrapped).toMatch(
+    /\/\*\* 局部描述 \*\/\s+override\?: __DuneSharedTypes\.DirectPageShape;/,
+  );
+  const inline = await fs.readFile(path.join(output, 'inline/get.ts'), 'utf8');
+  expect(inline).toMatch(
+    /\/\*\* 内联分页 \*\/\s+inherited\?: __DuneSharedTypes\.DirectPageShape;/,
+  );
+  expect(inline).toMatch(
+    /\/\*\* 内联局部描述 \*\/\s+override\?: __DuneSharedTypes\.DirectPageShape;/,
+  );
+});

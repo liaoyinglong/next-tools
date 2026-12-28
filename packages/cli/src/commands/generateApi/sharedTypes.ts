@@ -80,6 +80,8 @@ export interface SharedTypesRegistry {
   /** Synthetic shared shapes and original model aliases. */
   syntheticSchemas: Map<string, unknown>;
   aliases: Map<string, string>;
+  /** Root model documentation retained at use sites when its alias is elided. */
+  aliasDescriptions: Map<string, string>;
   rootShapes: WeakMap<object, string>;
   claimName: (name: string) => string;
 }
@@ -172,6 +174,7 @@ export function createSharedTypesRegistry(
     localNames: new Map(),
     syntheticSchemas: new Map(),
     aliases: new Map(),
+    aliasDescriptions: new Map(),
     rootShapes: new WeakMap(),
     claimName,
   };
@@ -363,6 +366,12 @@ export function planSharedTypes(
     registry.sharedRefs.add(ref);
     for (const named of group.named) {
       registry.aliases.set(named, ref);
+      const original = rawSchema(parsed, registry, named) as {
+        description?: unknown;
+      };
+      if (typeof original.description === 'string') {
+        registry.aliasDescriptions.set(named, original.description);
+      }
     }
     for (const inline of group.inline)
       registry.rootShapes.set(inline.schema, ref);
@@ -401,6 +410,26 @@ export interface ReplaceSharedRefsResult<T> {
   /** Temporary literal -> fully qualified or local TS type expression. */
   sentinelToTypeName: Map<string, string>;
   importedTypes: string[];
+}
+
+/** A reference redirected directly to a shared Shape has no separate named
+ * declaration on which to retain its description. Carry that description
+ * onto the use site, but never replace an explicit use-site description.
+ */
+function retainElidedAliasDescription(
+  registry: SharedTypesRegistry,
+  ref: string,
+  rest: Record<string, unknown>,
+): Record<string, unknown> {
+  if (
+    registry.sharedRefs.has(ref) ||
+    !registry.aliases.has(ref) ||
+    typeof rest.description === 'string'
+  ) {
+    return rest;
+  }
+  const description = registry.aliasDescriptions.get(ref);
+  return description === undefined ? rest : { ...rest, description };
 }
 
 function makeSentinelReplacer(registry: SharedTypesRegistry) {
@@ -457,7 +486,10 @@ export function replaceSharedRefsWithSentinels<T>(
                 .filter(([key]) => key !== '$ref')
                 .map(([key, value]) => [key, transform(value)]),
             );
-        return { ...rest, ...replaced };
+        return {
+          ...retainElidedAliasDescription(registry, ref, rest),
+          ...replaced,
+        };
       }
     }
     return Object.fromEntries(
@@ -513,9 +545,10 @@ function generateDefinitions(
             .filter(([key]) => key !== '$ref')
             .map(([key, value]) => [key, rewrite(value)]),
         );
+        const documented = retainElidedAliasDescription(registry, ref, rest);
         if (local && registry.sharedRefs.has(targetRef))
-          return { ...rest, ...replacement(targetRef) };
-        return { ...rest, $ref: '#/$defs/' + nameOf(targetRef) };
+          return { ...documented, ...replacement(targetRef) };
+        return { ...documented, $ref: '#/$defs/' + nameOf(targetRef) };
       }
     }
     return Object.fromEntries(

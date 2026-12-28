@@ -227,7 +227,7 @@ export interface ProfileOnly {
 }
 ```
 
-两个分页模型字段完全一致、仅根描述不同时，`shared.ts` 只声明一份结构，并保留各自业务名称：
+两个分页模型字段完全一致、仅根描述不同时，`shared.ts` 只声明一份结构。单 API 使用的模型无需额外别名，description 保留在对应 API 的类型引用处：
 
 ```ts
 export interface OrderPaginationShape {
@@ -236,12 +236,16 @@ export interface OrderPaginationShape {
   /** 页码 */
   page: number;
 }
+```
 
+```ts
+// users/search/post.ts
 /** 用户分页 */
-export type UserPagination = OrderPaginationShape;
+export type Req = __DuneSharedTypes.OrderPaginationShape;
 
+// orders/search/post.ts
 /** 订单分页 */
-export type OrderPagination = OrderPaginationShape;
+export type Req = __DuneSharedTypes.OrderPaginationShape;
 ```
 
 如果两个模型的 `id` 字段描述分别为「用户 ID」和「订单 ID」，仍分别生成，保留 IDE 中的业务提示。

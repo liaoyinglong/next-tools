@@ -14,6 +14,7 @@ export const usersSearchPostApi = new RequestBuilder<
 });
 
 export namespace usersSearchPostApi {
+  /** 用户分页 */
   export type Req = __DuneSharedTypes.OrderPaginationShape;
 
   /** 用户搜索结果 */

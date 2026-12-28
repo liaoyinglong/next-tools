@@ -62,6 +62,13 @@ describe('selective shared types full generated fixture', () => {
         /\b(UserPagination|OrderPagination)\b(?!Shape)/,
       );
       expect(shared).toContain('export interface OrderPaginationShape');
+      expect(shared).not.toMatch(/用户分页|订单分页/);
+      expect(await read('users/search/post.ts')).toMatch(
+        /\/\*\* 用户分页 \*\/\s+export type Req = __DuneSharedTypes\.OrderPaginationShape;/,
+      );
+      expect(await read('orders/search/post.ts')).toMatch(
+        /\/\*\* 订单分页 \*\/\s+export type Req = __DuneSharedTypes\.OrderPaginationShape;/,
+      );
 
       const profile = await read('profile/post.ts');
       expect(profile.match(/export interface ProfileOnly\b/g)).toHaveLength(1);

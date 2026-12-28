@@ -79,8 +79,10 @@ export interface ApiConfig {
       };
 
   /**
-   * 是否将 OpenAPI `$ref`（`components.schemas` / `definitions`）抽离到输出目录的 `shared.ts` 中共享复用，
-   * 减少多个接口文件之间的重复类型定义。
+   * 按实际生成的 API 文件统计 OpenAPI `$ref` 的传递引用。
+   * 跨文件复用的模型及其依赖抽到 `shared.ts`；独有模型在自己的 API 文件中只声明一次。
+   * 对跨文件的相同对象模型及内联 Req/Res 结构保守去重，保留不同根 description，
+   * 字段描述或其他 schema 元数据不同则不合并。
    * 仅在 `enableTs` 为 `true` 时生效。
    * 开启时，影响类型定义的配置（`uppercaseEnums`、`compatibleNumberString`）要求 `req` 与 `res` 保持一致。
    * @default false

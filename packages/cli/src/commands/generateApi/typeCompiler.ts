@@ -15,6 +15,7 @@ import {
   normalizeSchemaForGenerationDeep,
   pickJsonMedia,
   pickSuccessResponse,
+  resolveJsonPointer,
   uppercaseEnumsDeep,
   widenNumberToStringDeep,
 } from './schema';
@@ -79,26 +80,20 @@ function withDescription(
     : schema;
 }
 
-/**
- * 基于已解析的请求参数（path / query / body）编译 Req 类型与枚举常量
- */
-export async function compileRequestParams(
-  operationObject: OpenAPIV3.OperationObject,
-  apiConfig?: ApiConfig,
-  parsedParams?: ParsedRequestParameters,
-) {
+export interface PreparedRequestSchema {
+  schemaObject?: OpenAPIV3.SchemaObject | OpenAPIV3.ReferenceObject;
+  hasNonJsonBodySentinel: boolean;
+  nonJsonType?: string;
+}
+
+export function prepareRequestSchema(
+  parsed: ParsedRequestParameters,
+): PreparedRequestSchema {
   const store = asyncLocalStorage.getStore();
-  const parsed = parsedParams ?? parseRequestParameters(operationObject);
   const hasPathOrQuery = parsed.path.length > 0 || parsed.query.length > 0;
-
   if (!hasPathOrQuery && parsed.body.kind === 'non-json') {
-    return {
-      code: `export type Req = ${parsed.body.tsType};`,
-      enumsCode: undefined,
-      sharedTypeImports: [] as string[],
-    };
+    return { hasNonJsonBodySentinel: false, nonJsonType: parsed.body.tsType };
   }
-
   let schemaObject:
     | OpenAPIV3.SchemaObject
     | OpenAPIV3.ReferenceObject
@@ -157,7 +152,33 @@ export async function compileRequestParams(
   }
 
   if (schemaObject) {
+    schemaObject = cloneSchemaDeep(schemaObject);
     normalizeSchemaForGenerationDeep(schemaObject);
+  }
+
+  return { schemaObject, hasNonJsonBodySentinel };
+}
+
+/** 基于实际请求输入 schema 编译 Req 类型与枚举常量。 */
+export async function compileRequestParams(
+  operationObject: OpenAPIV3.OperationObject,
+  apiConfig?: ApiConfig,
+  parsedParams?: ParsedRequestParameters,
+  prepared?: PreparedRequestSchema,
+) {
+  const store = asyncLocalStorage.getStore();
+  const { schemaObject, hasNonJsonBodySentinel, nonJsonType } =
+    prepared ??
+    prepareRequestSchema(
+      parsedParams ?? parseRequestParameters(operationObject),
+    );
+
+  if (nonJsonType) {
+    return {
+      code: `export type Req = ${nonJsonType};`,
+      enumsCode: undefined,
+      sharedTypeImports: [] as string[],
+    };
   }
 
   const finalSchema = schemaObject
@@ -172,15 +193,18 @@ export async function compileRequestParams(
     const targetSchema = prepareTargetSchema(finalSchema, apiConfig, 'req');
     const sharedRegistry = store?.sharedTypesRegistry;
     try {
-      if (sharedRegistry && sharedRegistry.refToTypeName.size > 0) {
+      if (sharedRegistry) {
         const replaced = replaceSharedRefsWithSentinels(
-          targetSchema,
+          schemaObject!,
           sharedRegistry,
         );
         sharedTypeImports = replaced.importedTypes;
-        code = generate(replaced.schema as never, {
-          name: 'Req',
-        });
+        code = generate(
+          prepareTargetSchema(replaced.schema, apiConfig, 'req') as never,
+          {
+            name: 'Req',
+          },
+        );
         code = restoreSharedRefSentinels(code, replaced.sentinelToTypeName);
       } else {
         code = generate(targetSchema as never, {
@@ -224,12 +248,13 @@ export async function compileRequestParams(
   };
 }
 
-export async function compileResponseParams(
+export function prepareResponseSchema(
   operationObject: OpenAPIV3.OperationObject,
   apiConfig: ApiConfig,
 ) {
   const store = asyncLocalStorage.getStore();
 
+  const activeRefs = new Set<string>();
   function resolveSchema(
     arg:
       | OpenAPIV3.ReferenceObject
@@ -249,19 +274,26 @@ export async function compileResponseParams(
     }
 
     if ('$ref' in arg) {
-      const resolved = store?.parser.$refs.get(arg.$ref) as
-        | OpenAPIV3.SchemaObject
-        | OpenAPIV3.ReferenceObject
-        | undefined;
-      const transformed = resolveSchema(resolved);
-      if (
-        transformed === resolved &&
-        transformed &&
-        store?.sharedTypesRegistry?.refToTypeName.has(arg.$ref)
-      ) {
-        return arg;
+      if (activeRefs.has(arg.$ref)) return arg;
+      activeRefs.add(arg.$ref);
+      try {
+        const resolved = (store?.parser.$refs.get(arg.$ref) ??
+          resolveJsonPointer(store?.parsed, arg.$ref)) as
+          | OpenAPIV3.SchemaObject
+          | OpenAPIV3.ReferenceObject
+          | undefined;
+        const transformed = resolveSchema(resolved);
+        if (
+          transformed === resolved &&
+          transformed &&
+          store?.sharedTypesRegistry?.refToTypeName.has(arg.$ref)
+        ) {
+          return arg;
+        }
+        return transformed;
+      } finally {
+        activeRefs.delete(arg.$ref);
       }
-      return transformed;
     }
     const schema = apiConfig.responseSchemaTransformer!(arg as never) as
       | OpenAPIV3.ReferenceObject
@@ -290,13 +322,26 @@ export async function compileResponseParams(
     }
     return schema;
   }
-  const schemaObject = resolveSchema(
+  const resolvedSchema = resolveSchema(
     pickSuccessResponse(operationObject.responses),
   );
+  const schemaObject = resolvedSchema && cloneSchemaDeep(resolvedSchema);
   if (schemaObject) {
     normalizeSchemaForGenerationDeep(schemaObject);
   }
 
+  return schemaObject;
+}
+
+export async function compileResponseParams(
+  operationObject: OpenAPIV3.OperationObject,
+  apiConfig: ApiConfig,
+  prepared?: { schemaObject: ReturnType<typeof prepareResponseSchema> },
+) {
+  const store = asyncLocalStorage.getStore();
+  const schemaObject = prepared
+    ? prepared.schemaObject
+    : prepareResponseSchema(operationObject, apiConfig);
   const finalSchema = schemaObject
     ? Object.assign(buildRefContext(schemaObject, store?.parsed), schemaObject)
     : void 0;
@@ -309,15 +354,18 @@ export async function compileResponseParams(
     const targetSchema = prepareTargetSchema(finalSchema, apiConfig, 'res');
     const sharedRegistry = store?.sharedTypesRegistry;
     try {
-      if (sharedRegistry && sharedRegistry.refToTypeName.size > 0) {
+      if (sharedRegistry) {
         const replaced = replaceSharedRefsWithSentinels(
-          targetSchema,
+          schemaObject!,
           sharedRegistry,
         );
         sharedTypeImports = replaced.importedTypes;
-        code = generate(replaced.schema as never, {
-          name: 'Res',
-        });
+        code = generate(
+          prepareTargetSchema(replaced.schema, apiConfig, 'res') as never,
+          {
+            name: 'Res',
+          },
+        );
         code = restoreSharedRefSentinels(code, replaced.sentinelToTypeName);
       } else {
         code = generate(targetSchema as never, {

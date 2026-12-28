@@ -206,7 +206,47 @@ export default defineConfig({
 
 - **类型**: `boolean`
 - **默认值**: `false`
-- **描述**: 是否将接口实际引用的 OpenAPI `$ref` schema（`components.schemas` / `definitions`）及其传递依赖抽离到输出目录的 `shared.ts` 中，各接口文件通过类型命名空间导入复用，减少重复类型定义并避免与 `Req` / `Res` 冲突。同时支持 schema 内部的 JSON Pointer 引用；请求体需要与 path/query 合并时仍保留扁平参数类型。仅在 `enableTs` 为 `true` 时生效。开启时，`uppercaseEnums` 和 `compatibleNumberString` 必须对 `req` 与 `res` 保持一致（传 `boolean` 或让 `req`、`res` 相同），否则会报错提示。`enableEnums` 不受此限制。
+- **描述**: 按生成的 API 文件统计类型真实复用情况，而不是把所有被引用的 OpenAPI `$ref` 都抽到 `shared.ts`。只有启用 TypeScript 时生效。
+
+共享规则：
+
+- 独有类型留在当前 API 文件；即使同一文件的 Req / Res 都引用它，也只声明一次。跨两个或更多 API 文件复用的模型及其传递依赖才抽到 `shared.ts`。
+- 根据实际生成的请求参数、转换后的响应 schema 统计引用，忽略未生成的响应字段；支持嵌套 JSON Pointer 和递归引用。没有共享类型时不生成 `shared.ts`。
+- 对跨 API 的引用对象模型和顶层内联 Req / Res 对象进行保守结构去重：字段、必填性、枚举、约束、嵌套引用及字段描述等生成阶段的 schema 元数据必须一致，而不是仅比较 TS 类型。仅根 `description` 不同可共享一个 Shape，分别保留原类型别名或 Req/Res 的注释；字段 description 不同则不合并。
+
+例如，`ProfileOnly` 仅在修改个人资料的 API 中使用，即使 Req/Res 都引用它，也保留在对应 API 文件内：
+
+```ts
+export type Req = ProfileOnly;
+export type Res = ProfileOnly;
+
+export interface ProfileOnly {
+  user: __DuneSharedTypes.User;
+  /** 个人简介 */
+  bio: string;
+}
+```
+
+两个分页模型字段完全一致、仅根描述不同时，`shared.ts` 只声明一份结构，并保留各自业务名称：
+
+```ts
+export interface OrderPaginationShape {
+  /** 每页数量 */
+  size: number;
+  /** 页码 */
+  page: number;
+}
+
+/** 用户分页 */
+export type UserPagination = OrderPaginationShape;
+
+/** 订单分页 */
+export type OrderPagination = OrderPaginationShape;
+```
+
+如果两个模型的 `id` 字段描述分别为「用户 ID」和「订单 ID」，仍分别生成，保留 IDE 中的业务提示。
+
+开启时，`uppercaseEnums` 和 `compatibleNumberString` 必须对 `req`、`res` 保持一致（传 `boolean` 或相同配置），`enableEnums` 不受此限制。升级后重新生成即可；直接引用旧 `shared.ts` 中独有模型的业务代码需要改为从对应 API 的命名空间引用。
 
 #### `RequestBuilderImportPath`
 

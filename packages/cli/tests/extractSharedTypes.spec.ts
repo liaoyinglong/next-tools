@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   generatePaths,
   resolveSharedTypesImportPath,
@@ -266,6 +266,74 @@ describe('generatePaths with extractSharedTypes', () => {
     expect(sharedCode).toContain('status: "ACTIVE" | "INACTIVE";');
   });
 
+  it('counts only effective generated schemas and executes the custom response transformer once per response', async () => {
+    const output = path.join(tmpDir, 'apis');
+    const base = makeSharedDoc() as unknown as {
+      components: object;
+      openapi: string;
+      info: object;
+    };
+    const input = {
+      type: 'object',
+      properties: {
+        data: { $ref: '#/components/schemas/User' },
+        other: { $ref: '#/components/schemas/UnusedModel' },
+      },
+    };
+    const operation = (schema: object) => ({
+      summary: 'test',
+      responses: {
+        200: { description: 'ok', content: { 'application/json': { schema } } },
+        400: {
+          description: 'ignored',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/User' },
+            },
+          },
+        },
+      },
+    });
+    const doc = {
+      ...base,
+      paths: {
+        '/first': { get: operation(input) },
+        '/second': {
+          get: operation({
+            type: 'object',
+            properties: {
+              data: { type: 'boolean' },
+              other: { $ref: '#/components/schemas/User' },
+            },
+          }),
+        },
+      },
+    };
+    const transformer = vi.fn((schema) => schema.properties?.data ?? schema);
+    expect(
+      await generatePaths(
+        apiConfigNormalizer({
+          swaggerJSONPath: 'x.json',
+          output,
+          extractSharedTypes: true,
+          responseSchemaTransformer: transformer,
+          compatibleNumberString: true,
+          uppercaseEnums: true,
+          enableEnums: true,
+        }),
+        makeState(doc),
+      ),
+    ).toEqual({ hasPaths: true, generatedCount: 2, skippedCount: 0 });
+    expect(transformer).toHaveBeenCalledTimes(2);
+    await expect(fs.access(path.join(output, 'shared.ts'))).rejects.toThrow();
+    const first = await fs.readFile(path.join(output, 'first/get.ts'), 'utf8');
+    expect(first).toContain('export type Res = User;');
+    expect(first).toContain('export interface Address');
+    expect(first).not.toContain('UnusedModel');
+    expect(first).toContain('id: number | string;');
+    expect(first).toContain('status: "ACTIVE" | "INACTIVE"');
+    expect(first).toContain('status: ["ACTIVE", "INACTIVE"]');
+  });
   it('keeps inline types and does not emit shared.ts when disabled', async () => {
     const output = path.join(tmpDir, 'apis');
     await generatePaths(
@@ -391,7 +459,7 @@ it('compiles shared aliases, direct refs and nested JSON pointers from a bundled
     'export type Res = __DuneSharedTypes.Res;',
   );
   expect(await fs.readFile(nested, 'utf8')).toContain(
-    'export type Res = __DuneSharedTypes.Payload;',
+    'export type Res = Payload;',
   );
   const nestedDirect = path.join(output, 'nested-direct/post.ts');
   const union = path.join(output, 'union/post.ts');
@@ -400,7 +468,7 @@ it('compiles shared aliases, direct refs and nested JSON pointers from a bundled
     'export type Res = __DuneSharedTypes.ReqPropertiesName;',
   );
   expect(await fs.readFile(union, 'utf8')).toContain(
-    'export type Res = __DuneSharedTypes.Union;',
+    'export type Res = Union;',
   );
   const mixedCode = await fs.readFile(mixed, 'utf8');
   expect(mixedCode).toContain('id: number;');
@@ -408,9 +476,10 @@ it('compiles shared aliases, direct refs and nested JSON pointers from a bundled
   expect(mixedCode).toContain('search?: string;');
   expect(mixedCode).toContain('toRequest: ({ id, search, ...body })');
   const shared = path.join(output, 'shared.ts');
-  expect(await fs.readFile(shared, 'utf8')).toContain(
-    'value?: ReqPropertiesName',
+  expect(await fs.readFile(nested, 'utf8')).toContain(
+    'value?: __DuneSharedTypes.ReqPropertiesName',
   );
+  expect(await fs.readFile(shared, 'utf8')).not.toContain('interface Payload');
   const stub = path.join(output, 'runtime.d.ts');
   await fs.writeFile(
     stub,
@@ -446,4 +515,59 @@ it('compiles shared aliases, direct refs and nested JSON pointers from a bundled
     }),
   );
   execFileSync(process.execPath, [tsc, '-p', tsConfig], { stdio: 'pipe' });
+});
+
+it('keeps structurally similar but differently constrained models separate and shares recursive dependencies', async () => {
+  const output = path.join(tmpDir, 'apis');
+  const ref = (model: string) => ({ $ref: '#/components/schemas/' + model });
+  const model = (schema: object) => ({
+    type: 'object',
+    properties: { value: schema },
+    required: ['value'],
+  });
+  const op = (schema: object) => ({
+    responses: {
+      200: { description: 'ok', content: { 'application/json': { schema } } },
+    },
+  });
+  const doc = {
+    openapi: '3.0.0',
+    info: { title: 'Test', version: '1' },
+    components: {
+      schemas: {
+        Small: model({ type: 'integer', minimum: 0, maximum: 10 }),
+        Large: model({ type: 'integer', minimum: 0, maximum: 100 }),
+        RecursiveA: model(ref('RecursiveB')),
+        RecursiveB: { type: 'object', properties: { back: ref('RecursiveA') } },
+      },
+    },
+    paths: {
+      '/small': { get: op(ref('Small')) },
+      '/large': { get: op(ref('Large')) },
+      '/tree-a': { get: op(ref('RecursiveA')) },
+      '/tree-b': { get: op(ref('RecursiveB')) },
+    },
+  };
+  expect(
+    await generatePaths(
+      apiConfigNormalizer({
+        swaggerJSONPath: 'x.json',
+        output,
+        extractSharedTypes: true,
+      }),
+      makeState(doc),
+    ),
+  ).toEqual({ hasPaths: true, generatedCount: 4, skippedCount: 0 });
+  const shared = await fs.readFile(path.join(output, 'shared.ts'), 'utf8');
+  expect(shared).toContain('export interface RecursiveA');
+  expect(shared).toContain('export interface RecursiveB');
+  expect(shared).toContain('value: RecursiveB');
+  expect(shared).toContain('back?: RecursiveA');
+  expect(shared).not.toMatch(/Small|Large/);
+  expect(
+    await fs.readFile(path.join(output, 'small/get.ts'), 'utf8'),
+  ).toContain('export interface Small');
+  expect(
+    await fs.readFile(path.join(output, 'large/get.ts'), 'utf8'),
+  ).toContain('export interface Large');
 });

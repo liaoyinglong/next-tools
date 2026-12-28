@@ -15,10 +15,15 @@ import {
   matchesOutput,
 } from './ownership';
 import { parseSwagger } from './parseSwagger';
-import { generateApiRequestCode } from './requestCode';
+import {
+  generateApiRequestCode,
+  prepareOperationSchemas,
+  type PreparedOperationSchemas,
+} from './requestCode';
 import {
   createSharedTypesRegistry,
   generateSharedTypesCode,
+  planSharedTypes,
   SHARED_TYPES_FILE_NAME,
   validateSharedTypesConfig,
 } from './sharedTypes';
@@ -164,6 +169,46 @@ export async function generatePaths(
     ? { ...state, sharedTypesRegistry }
     : state;
 
+  // Plan sharing from the exact schemas that will be emitted. In particular,
+  // ignored responses, flattened parameters and custom response transformers
+  // must not inflate reference counts. The transformer runs only once.
+  const prepared = new Map<string, PreparedOperationSchemas>();
+  const preparationErrors = new Map<string, unknown>();
+  if (sharedTypesRegistry) {
+    asyncLocalStorage.run(runState, () => {
+      for (const [url, item] of pathEntries) {
+        for (const method of HTTP_METHODS) {
+          const operation = item?.[method];
+          if (!operation) continue;
+          const owner = method + ' ' + url;
+          try {
+            prepared.set(
+              owner,
+              prepareOperationSchemas(operation, item.parameters, apiConfig),
+            );
+          } catch (error) {
+            preparationErrors.set(owner, error);
+          }
+        }
+      }
+      planSharedTypes(
+        state.parsed,
+        sharedTypesRegistry,
+        [...prepared].map(([owner, value]) => ({
+          owner,
+          roots: [
+            {
+              label: 'Req',
+              schema: value.req.schemaObject,
+              allowShape: !value.req.hasNonJsonBodySentinel,
+            },
+            { label: 'Res', schema: value.res.schemaObject },
+          ],
+        })),
+      );
+    });
+  }
+
   let generatedCount = 0;
   let skippedCount = 0;
   await asyncLocalStorage.run(runState, () =>
@@ -187,6 +232,9 @@ export async function generatePaths(
             }
 
             try {
+              const owner = method + ' ' + url;
+              if (preparationErrors.has(owner))
+                throw preparationErrors.get(owner);
               const outputPath = resolveOperationOutputPath({
                 outputDir: apiConfig.output!,
                 url,
@@ -203,6 +251,8 @@ export async function generatePaths(
                 pathItemParameters: pathItemObject.parameters,
                 apiConfig,
                 sharedTypesImportPath,
+                owner,
+                prepared: prepared.get(owner),
               });
               await fs.mkdir(path.dirname(outputPath), {
                 recursive: true,

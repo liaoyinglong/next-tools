@@ -1,58 +1,61 @@
 # Next Tools
 
-A monorepo containing various tools and utilities for modern web development.
+A monorepo of TypeScript tools for React applications, API generation and compiler optimizations.
 
-## Packages
+**[Online documentation](https://liaoyinglong.github.io/next-tools/)** · [End-to-end demo](./example/cli-api-gen/demo) · [Agent Skill](./skills/dune2-tools)
 
-### [@dune2/babel](./packages/babel)
+| Package                          | What it does                                                                         | Version                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| [@dune2/tools](./packages/tools) | RequestBuilder, TanStack Query, storage, Valtio, React utilities, decimal arithmetic | [![npm](https://img.shields.io/npm/v/@dune2/tools)](https://www.npmjs.com/package/@dune2/tools) |
+| [@dune2/cli](./packages/cli)     | Generate typed API modules from Swagger/OpenAPI                                      | [![npm](https://img.shields.io/npm/v/@dune2/cli)](https://www.npmjs.com/package/@dune2/cli)     |
+| [@dune2/babel](./packages/babel) | Optimize store snapshot subscriptions                                                | [![npm](https://img.shields.io/npm/v/@dune2/babel)](https://www.npmjs.com/package/@dune2/babel) |
+| [@dune2/vite](./packages/vite)   | Compile-time environment-specific function elimination                               | [![npm](https://img.shields.io/npm/v/@dune2/vite)](https://www.npmjs.com/package/@dune2/vite)   |
 
-Babel utilities and plugins for code transformation.
+Documentation tracks develop and can be ahead of npm releases.
 
-### [@dune2/cli](./packages/cli)
+## Quick start
 
-Command line interface for development tools.
+For a React project generating API clients:
 
-### [@dune2/tools](./packages/tools)
+```bash
+pnpm add -D @dune2/cli oxfmt
+pnpm add @dune2/tools @tanstack/react-query
+pnpm exec dune init
+# Configure Swagger input and output in dune.config.ts.
+pnpm exec dune generateApi
+```
 
-React utility library with common tools and components.
-
-### [@dune2/vite](./packages/vite)
-
-Vite plugin for compile-time isomorphic function branch elimination (`createIsomorphicFn` / `createServerOnlyFn` / `createClientOnlyFn`).
+Configure the shared request transport and QueryClientProvider as shown in the [complete guide](./docs/content/docs/quick-start.mdx).
 
 ## Development
 
-This project uses pnpm workspaces and Turborepo for monorepo task orchestration.
-
-### Getting Started
+Use the Node and pnpm versions specified in `.nvmrc` and `package.json`.
 
 ```bash
-# Install dependencies
-pnpm install
-
-# Build all packages
+pnpm install --frozen-lockfile
 pnpm run build
-
-# Run tests
 pnpm run test
+pnpm run typecheck
+pnpm run lint
+pnpm run format:check
+pnpm run check:exports
 ```
-
-### Commands
-
-- `pnpm run build` - Build all @dune2/\* packages
-- `pnpm run build:docs` - Build the docs workspace
-- `pnpm run test` - Run tests for all @dune2/\* packages
-- `pnpm run test:docs` - Run docs workspace tests
-- `pnpm run check:exports` - Check every package's exports map and type declarations (publint + attw)
-- `pnpm run release` - Run tests and publish new versions
 
 ## Examples
 
-- [example/cli-api-gen](./example/cli-api-gen) — `@dune2/cli` 的本地演练目录（需要自己放入 swagger 文件）
+- **Self-contained demo:** `pnpm --filter cli-api-gen demo:dev` after building. Generates three typed APIs from a synthetic OpenAPI file, starts a local mock server and React page, and demonstrates GET, POST, upload and error handling.
+- **Automated end-to-end check:** `pnpm --filter cli-api-gen demo:check` generates, typechecks, runs HTTP/cache-isolation smoke tests, and builds the client.
+- **Local playground:** [example/cli-api-gen](./example/cli-api-gen) also supports your own Swagger documents; the inputs and outputs in its original src directory remain gitignored.
 
 ## Documentation
 
-The [docs](./docs) folder contains a Vite + TanStack Start + Fumadocs site with examples and API references for all tools.
+```bash
+pnpm --filter docs dev
+pnpm run build:docs
+pnpm run test:docs
+```
+
+The `docs` workspace uses Vite, TanStack Start, and Fumadocs. Package changes should include a changeset. The release workflow is separate from CI.
 
 ## License
 

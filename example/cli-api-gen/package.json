@@ -3,11 +3,21 @@
   "version": "1.0.28",
   "private": true,
   "scripts": {
-    "dune": "dune"
+    "dune": "dune",
+    "demo:generate": "cd demo && node ../../../packages/cli/dist/cli.mjs generateApi",
+    "demo:dev": "pnpm demo:generate && vite demo",
+    "demo:check": "pnpm demo:generate && tsc -p demo/tsconfig.json && node demo/smoke.ts && vite build demo"
   },
   "dependencies": {
     "@dune2/cli": "workspace:*",
     "@dune2/tools": "workspace:*",
-    "oxfmt": "catalog:"
+    "@tanstack/react-query": "^5.108.9",
+    "oxfmt": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "vite": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
   }
 }

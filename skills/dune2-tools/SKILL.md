@@ -66,7 +66,9 @@ Do not load unrelated references merely because `@dune2/tools` is present.
 For matching type-level tasks, reuse the package utilities instead of recreating equivalents:
 
 ```ts
-import type { OptionalKeys, Overwrite, Print } from '@dune2/tools/shared';
+import type { OptionalKeys } from '@dune2/tools/shared/OptionalKeys';
+import type { Overwrite } from '@dune2/tools/shared/Overwrite';
+import type { Print } from '@dune2/tools/shared/Print';
 ```
 
 ## Consumer-project workflow

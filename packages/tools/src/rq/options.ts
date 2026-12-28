@@ -17,6 +17,14 @@ export type HttpMethod =
   | 'head'
   | 'options';
 // 外部可以重写这个类型
+/** No-argument requests are only valid when the request type has no
+ * required fields or explicitly allows undefined (including any/unknown). */
+export type RequestArgs<Req, Options, Params = Req> = undefined extends Req
+  ? [params?: Params, options?: Options]
+  : {} extends Req
+    ? [params?: Params, options?: Options]
+    : [params: Params, options?: Options];
+
 export interface RequestBuilderMeta {}
 
 // 通用的请求配置接口，不依赖于具体的 HTTP 库

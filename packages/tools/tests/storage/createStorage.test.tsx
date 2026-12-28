@@ -237,6 +237,61 @@ describe('createStorage', () => {
   });
 
   describe('createStorageHelper', () => {
+    it('notifies independent helpers sharing one storage key and never skips a stale write', () => {
+      const a = createStorageHelper('shared', 0);
+      const b = createStorageHelper('shared', 0);
+      a.remove();
+      const first = vi.fn();
+      const second = vi.fn();
+      const stopA = a.subscribe(first);
+      const stopB = b.subscribe(second);
+      a.set(10);
+      b.set(0);
+      expect(a.get()).toBe(0);
+      expect(b.get()).toBe(0);
+      expect(first).toHaveBeenCalledTimes(2);
+      expect(second).toHaveBeenCalledTimes(2);
+      stopA();
+      a.set(5);
+      expect(first).toHaveBeenCalledTimes(2);
+      expect(second).toHaveBeenCalledTimes(3);
+      stopB();
+      a.remove();
+    });
+
+    it('only notifies matching keys and storage areas across windows', () => {
+      const local = createStorageHelper('shared-area', 0);
+      const session = createStorageHelper('shared-area', 0, 'session');
+      const a = vi.fn();
+      const b = vi.fn();
+      const stopA = local.subscribe(a);
+      const stopB = session.subscribe(b);
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'other',
+          storageArea: window.localStorage,
+        }),
+      );
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'shared-area',
+          storageArea: window.localStorage,
+        }),
+      );
+      expect(a).toHaveBeenCalledTimes(1);
+      expect(b).not.toHaveBeenCalled();
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: null,
+          storageArea: window.sessionStorage,
+        }),
+      );
+      expect(a).toHaveBeenCalledTimes(1);
+      expect(b).toHaveBeenCalledTimes(1);
+      stopA();
+      stopB();
+    });
+
     it('动态 key 读写', () => {
       const helper = createStorageHelper('dynamic_token', '');
       helper.store.clearAll();

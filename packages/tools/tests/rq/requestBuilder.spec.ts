@@ -211,3 +211,24 @@ describe('RequestBuilder 缓存方法（基于 queryClient.query）', () => {
     expect(requestFn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('custom query keys', () => {
+  it('does not misinterpret a custom query key as request parameters', async () => {
+    const requestFn = vi.fn().mockResolvedValue({ ok: true });
+    const client = new QueryClient();
+    const api = new RequestBuilder<{ id: string }>({
+      url: '/items/{id}',
+      requestFn,
+    });
+    await expect(
+      api.fetchQuery(
+        { id: '7' },
+        { queryClient: client, queryKey: ['custom', 'key', { id: 'wrong' }] },
+      ),
+    ).resolves.toEqual({ ok: true });
+    expect(requestFn).toHaveBeenCalledWith(
+      expect.objectContaining({ url: '/items/7' }),
+    );
+    client.clear();
+  });
+});

@@ -19,6 +19,8 @@ import type {
   FetchQueryOptions,
   QueryClientBasic,
   RequestBuilderOptions,
+  RequestArgs,
+  RequestConfig,
   UseSuspenseQueryOptions,
   UseQueryOptions,
 } from './options';
@@ -44,22 +46,49 @@ export class RequestBuilder<Req = any, Res = any> extends RequestBuilderBase<
   async defaultQueryFn<T = Res>(ctx: QueryFunctionContext): Promise<T> {
     const queryKey = ctx.queryKey as [url: string, method: string, Req];
 
-    return this.request(queryKey[2], {
-      signal: ctx.signal,
-      meta: ctx.meta,
-      requestFn: ctx.meta?.['requestFn'] as never,
-    });
+    return this.queryFnFor(queryKey[2])<T>(ctx);
+  }
+
+  private queryFnFor(params: Req | undefined) {
+    return <T = Res>(ctx: QueryFunctionContext): Promise<T> =>
+      // Query keys are runtime values; keep dispatch through the public
+      // request() method so subclasses can still intercept every request.
+      this.request<Req, T>(
+        ...([
+          params,
+          {
+            signal: ctx.signal,
+            meta: ctx.meta,
+            requestFn: ctx.meta?.['requestFn'] as never,
+          },
+        ] as RequestArgs<Req, RequestConfig>),
+      );
   }
 
   /**
    * 对 useQuery 的封装
    * 获取数据的时候可以直接调用这个
+   * 依赖查询允许动态 enabled；参数缺失时调用方必须禁用查询，
+   * 不要在参数尚未准备好时手动 refetch。
    * @see https://tanstack.com/query/v4/docs/guides/queries
    */
-  useQuery<TData = Res>(params?: Req, options?: UseQueryOptions<Res, TData>) {
+  useQuery<TData = Res, TEnabled extends boolean = boolean>(
+    ...args:
+      | RequestArgs<Req, UseQueryOptions<Res, TData>>
+      | [
+          params: Req | undefined,
+          options: UseQueryOptions<Res, TData> & {
+            enabled: TEnabled & ([TEnabled] extends [true] ? never : unknown);
+          },
+        ]
+  ) {
+    const [params, options] = args;
     const { useQueryOptions } = this.options;
     const res = useQuery({
-      queryFn: this.defaultQueryFn,
+      queryFn:
+        options?.queryKey || useQueryOptions?.queryKey
+          ? this.queryFnFor(params)
+          : this.defaultQueryFn,
       queryKey: this.getQueryKey(params),
       ...useQueryOptions,
       ...(options as any),
@@ -74,12 +103,15 @@ export class RequestBuilder<Req = any, Res = any> extends RequestBuilderBase<
    * @see https://tanstack.com/query/latest/docs/framework/react/reference/useSuspenseQuery
    */
   useSuspenseQuery<TData = Res>(
-    params?: Req,
-    options?: UseSuspenseQueryOptions<Res, TData>,
+    ...args: RequestArgs<Req, UseSuspenseQueryOptions<Res, TData>>
   ) {
+    const [params, options] = args;
     const { useSuspenseQueryOptions } = this.options;
     const res = useSuspenseQuery({
-      queryFn: this.defaultQueryFn,
+      queryFn:
+        options?.queryKey || useSuspenseQueryOptions?.queryKey
+          ? this.queryFnFor(params)
+          : this.defaultQueryFn,
       queryKey: this.getQueryKey(params),
       ...useSuspenseQueryOptions,
       ...(options as any),
@@ -92,20 +124,25 @@ export class RequestBuilder<Req = any, Res = any> extends RequestBuilderBase<
    * 用来预请求接口
    * @see https://tanstack.com/query/v4/docs/guides/prefetching
    */
-  prefetchQuery(params?: Req, options?: FetchQueryOptions<Res>) {
+  prefetchQuery(...args: RequestArgs<Req, FetchQueryOptions<Res>>) {
     // 与 fetchQuery 相同，但吞掉结果和错误（等价于已废弃的 queryClient.prefetchQuery）
-    return this.fetchQuery(params, options).then(noop).catch(noop);
+    return this.fetchQuery(...args)
+      .then(noop)
+      .catch(noop);
   }
 
   /**
    * 用来请求接口
    * @see https://tanstack.com/query/v5/docs/reference/QueryClient#queryclientquery
    */
-  fetchQuery(params?: Req, options?: FetchQueryOptions<Res>) {
+  fetchQuery(...args: RequestArgs<Req, FetchQueryOptions<Res>>) {
+    const [params, options] = args;
     const queryClient = this.ensureQueryClient(options);
     return queryClient.query({
       queryKey: this.getQueryKey(params),
-      queryFn: this.defaultQueryFn,
+      queryFn: options?.queryKey
+        ? this.queryFnFor(params)
+        : this.defaultQueryFn,
       ...options,
       meta: this.normalizeMeta(options),
     });
@@ -147,12 +184,13 @@ export class RequestBuilder<Req = any, Res = any> extends RequestBuilderBase<
   /**
    * https://tanstack.com/query/v5/docs/react/reference/QueryClient#queryclientensurequerydata
    */
-  ensureQueryData(params?: Req, option?: FetchQueryOptions<Res>) {
+  ensureQueryData(...args: RequestArgs<Req, FetchQueryOptions<Res>>) {
+    const [params, option] = args;
     const queryClient = this.ensureQueryClient(option);
     // 等价于已废弃的 queryClient.ensureQueryData：有缓存直接返回，没有才请求
     return queryClient.query({
       queryKey: this.getQueryKey(params),
-      queryFn: this.defaultQueryFn,
+      queryFn: option?.queryKey ? this.queryFnFor(params) : this.defaultQueryFn,
       ...option,
       staleTime: 'static',
       meta: this.normalizeMeta(option),
@@ -164,10 +202,15 @@ export class RequestBuilder<Req = any, Res = any> extends RequestBuilderBase<
 
   private getMutationFn(config?: Basic) {
     return (params: Req) =>
-      this.request(params, {
-        ...config,
-        meta: this.normalizeMeta(config),
-      });
+      this.request(
+        ...([
+          params,
+          {
+            ...config,
+            meta: this.normalizeMeta(config),
+          },
+        ] as RequestArgs<Req, RequestConfig>),
+      );
   }
 
   /**

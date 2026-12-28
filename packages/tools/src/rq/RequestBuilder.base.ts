@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type {
   Basic,
   RequestBuilderOptions,
+  RequestArgs,
   RequestConfig,
   RequestParts,
 } from './options';
@@ -173,7 +174,8 @@ export class RequestBuilderBase<Req = any, Res = any> {
    * @param params 请求参数，未配置 toRequest 时按默认规则分发到 path / query / body
    * @param config 请求的配置，一般不需要传，内部用
    */
-  request<P extends Req, T = Res>(params?: P, config?: RequestConfig) {
+  request<P extends Req, T = Res>(...args: RequestArgs<Req, RequestConfig, P>) {
+    const [params, config] = args;
     const method = this.options.method!;
     const parts = this.options.toRequest
       ? this.options.toRequest(params as Req)

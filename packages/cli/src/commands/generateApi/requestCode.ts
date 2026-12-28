@@ -2,12 +2,39 @@ import * as os from 'os';
 import { camelCase } from 'es-toolkit';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { ApiConfig } from '../../shared/config';
+import { asyncLocalStorage } from './context';
 import {
   generateToRequestCode,
   parseRequestParameters,
 } from './requestParameters';
-import { SHARED_TYPES_NAMESPACE } from './sharedTypes';
-import { compileRequestParams, compileResponseParams } from './typeCompiler';
+import { generateLocalTypesCode, SHARED_TYPES_NAMESPACE } from './sharedTypes';
+import {
+  compileRequestParams,
+  compileResponseParams,
+  prepareRequestSchema,
+  prepareResponseSchema,
+} from './typeCompiler';
+
+export function prepareOperationSchemas(
+  operationObject: OpenAPIV3.OperationObject,
+  pathItemParameters:
+    | (OpenAPIV3.ParameterObject | OpenAPIV3.ReferenceObject)[]
+    | undefined,
+  apiConfig: ApiConfig,
+) {
+  const parsedParams = parseRequestParameters(
+    operationObject,
+    pathItemParameters,
+  );
+  return {
+    parsedParams,
+    req: prepareRequestSchema(parsedParams),
+    res: { schemaObject: prepareResponseSchema(operationObject, apiConfig) },
+  };
+}
+export type PreparedOperationSchemas = ReturnType<
+  typeof prepareOperationSchemas
+>;
 
 /**
  * 根据请求方法，生成请求代码
@@ -22,6 +49,8 @@ export async function generateApiRequestCode(options: {
   )[];
   apiConfig: ApiConfig;
   sharedTypesImportPath?: string;
+  owner?: string;
+  prepared?: PreparedOperationSchemas;
 }): Promise<string> {
   const { method, operationObject, pathItemParameters, apiConfig } = options;
 
@@ -52,18 +81,37 @@ export async function generateApiRequestCode(options: {
     requestBuilderName = `_${requestBuilderName}`;
   }
 
-  const parsedParams = parseRequestParameters(
-    operationObject,
-    pathItemParameters,
-  );
+  const parsedParams =
+    options.prepared?.parsedParams ??
+    parseRequestParameters(operationObject, pathItemParameters);
   const toRequestCode = generateToRequestCode(parsedParams, method);
 
   const [requestParamsTypeCode, responseParamsTypeCode] = apiConfig.enableTs
     ? await Promise.all([
-        compileRequestParams(operationObject, apiConfig, parsedParams),
-        compileResponseParams(operationObject, apiConfig),
+        compileRequestParams(
+          operationObject,
+          apiConfig,
+          parsedParams,
+          options.prepared?.req,
+        ),
+        compileResponseParams(
+          operationObject,
+          apiConfig,
+          options.prepared?.res,
+        ),
       ])
     : [undefined, undefined];
+
+  const store = asyncLocalStorage.getStore();
+  const localTypes =
+    apiConfig.enableTs && store?.sharedTypesRegistry && options.owner
+      ? generateLocalTypesCode(
+          store.parsed,
+          store.sharedTypesRegistry,
+          options.owner,
+          apiConfig,
+        )
+      : undefined;
 
   const sharedTypeImports =
     apiConfig.enableTs &&
@@ -74,6 +122,7 @@ export async function generateApiRequestCode(options: {
           new Set([
             ...requestParamsTypeCode.sharedTypeImports,
             ...responseParamsTypeCode.sharedTypeImports,
+            ...(localTypes?.importedTypes ?? []),
           ]),
         ).sort()
       : [];
@@ -115,7 +164,7 @@ export async function generateApiRequestCode(options: {
 export namespace ${requestBuilderName} {
  ${requestParamsTypeCode.code}
  
- ${responseParamsTypeCode.code}
+ ${responseParamsTypeCode.code}${localTypes?.code ? '\n \n ' + localTypes.code : ''}
 };`);
 
     if (requestParamsTypeCode.enumsCode) {

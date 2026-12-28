@@ -106,6 +106,77 @@ describe('built CLI', () => {
       fs.access(path.join(cwd, 'apis/users_search/get.ts')),
     ).rejects.toThrow();
   });
+  it('moves a formerly shared type back to the only remaining API and deletes obsolete shared.ts', async () => {
+    await writeConfig([{ ...config, extractSharedTypes: true }]);
+    const response = {
+      summary: 'model',
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/Model' },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: 'ok',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Model' },
+            },
+          },
+        },
+      },
+    };
+    const writeModels = (paths: object) =>
+      fs.writeFile(
+        path.join(cwd, 'swagger.json'),
+        JSON.stringify({
+          ...document(paths),
+          components: {
+            schemas: {
+              Model: {
+                type: 'object',
+                properties: {
+                  value: { type: 'string', description: '业务字段' },
+                },
+                required: ['value'],
+              },
+            },
+          },
+        }),
+      );
+    await writeModels({
+      '/one': { post: response },
+      '/two': { post: response },
+    });
+    expect(run().status).toBe(0);
+    expect(
+      await fs.readFile(path.join(cwd, 'apis/shared.ts'), 'utf8'),
+    ).toContain('export interface Model');
+    await fs.writeFile(path.join(cwd, 'apis/custom.txt'), 'keep me');
+
+    await writeModels({ '/one': { post: response } });
+    expect(run('--check').status).toBe(1);
+    expect(run().status).toBe(0);
+    await expect(fs.access(path.join(cwd, 'apis/shared.ts'))).rejects.toThrow();
+    await expect(
+      fs.access(path.join(cwd, 'apis/two/post.ts')),
+    ).rejects.toThrow();
+    const output = await fs.readFile(
+      path.join(cwd, 'apis/one/post.ts'),
+      'utf8',
+    );
+    expect(output.match(/export interface Model\b/g)).toHaveLength(1);
+    expect(output).toContain('export type Req = Model;');
+    expect(output).toContain('export type Res = Model;');
+    expect(output).not.toContain('__DuneSharedTypes');
+    expect(await fs.readFile(path.join(cwd, 'apis/custom.txt'), 'utf8')).toBe(
+      'keep me',
+    );
+    expect(run('--check').status).toBe(0);
+  });
   it('respects disabled configs and requires explicit multi-config selection in CI', async () => {
     await writeDoc({ '/users': { get: operation } });
     await writeConfig([{ ...config, enabled: false }]);

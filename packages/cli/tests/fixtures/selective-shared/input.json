@@ -1,0 +1,384 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Selective shared types",
+    "version": "1.0.0"
+  },
+  "components": {
+    "schemas": {
+      "Address": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "城市"
+          }
+        },
+        "required": ["city"]
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "姓名"
+          },
+          "address": {
+            "$ref": "#/components/schemas/Address"
+          }
+        },
+        "required": ["name", "address"]
+      },
+      "ProfileOnly": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "bio": {
+            "type": "string",
+            "description": "个人简介"
+          }
+        },
+        "required": ["user", "bio"]
+      },
+      "UserPagination": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "页码"
+          },
+          "size": {
+            "type": "integer",
+            "description": "每页数量"
+          }
+        },
+        "required": ["page", "size"],
+        "description": "用户分页"
+      },
+      "OrderPagination": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "integer",
+            "description": "每页数量"
+          },
+          "page": {
+            "type": "integer",
+            "description": "页码"
+          }
+        },
+        "required": ["size", "page"],
+        "description": "订单分页"
+      },
+      "UserIdentifier": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "用户 ID"
+          }
+        },
+        "required": ["id"]
+      },
+      "OrderIdentifier": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "订单 ID"
+          }
+        },
+        "required": ["id"]
+      },
+      "Req": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "只在设置接口里使用"
+          }
+        },
+        "required": ["state"]
+      },
+      "Res": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "设置结果"
+          }
+        },
+        "required": ["status"]
+      },
+      "Node": {
+        "type": "object",
+        "properties": {
+          "child": {
+            "$ref": "#/components/schemas/Node"
+          },
+          "value": {
+            "type": "string",
+            "description": "节点内容"
+          }
+        },
+        "required": ["value"]
+      },
+      "Unused": {
+        "type": "object",
+        "properties": {
+          "unused": {
+            "type": "string",
+            "description": "未使用"
+          }
+        },
+        "required": ["unused"]
+      }
+    }
+  },
+  "paths": {
+    "/users": {
+      "get": {
+        "summary": "用户列表",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{id}": {
+      "get": {
+        "summary": "用户详情",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/profile": {
+      "post": {
+        "summary": "修改并返回个人资料",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileOnly"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileOnly"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/search": {
+      "post": {
+        "summary": "搜索用户",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "description": "总数"
+                    }
+                  },
+                  "required": ["total"],
+                  "description": "用户搜索结果"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPagination"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/search": {
+      "post": {
+        "summary": "搜索订单",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "description": "总数"
+                    }
+                  },
+                  "required": ["total"],
+                  "description": "订单搜索结果"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderPagination"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/identifier": {
+      "post": {
+        "summary": "用户标识",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserIdentifier"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/identifier": {
+      "post": {
+        "summary": "订单标识",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderIdentifier"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/settings": {
+      "post": {
+        "summary": "保存设置",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Res"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Req"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tree": {
+      "get": {
+        "summary": "树",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Node"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

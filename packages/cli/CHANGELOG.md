@@ -1,5 +1,18 @@
 # @dune2/cli
 
+## 3.1.0
+
+### Minor Changes
+
+- 8dd91c8: 新增 `extractSharedTypes` 配置项，开启后将接口实际引用的 OpenAPI `$ref` schema（`components.schemas` / `definitions`）及其传递依赖抽离到输出目录的 `shared.ts` 中，各接口文件通过 `import type` 复用以减少重复类型定义；同时在开启时校验 `uppercaseEnums` 与 `compatibleNumberString` 的 `req`/`res` 配置一致性。
+- 8ad66a2: Make `extractSharedTypes` selective: count distinct generated API files, retain single-file models locally (once across Req/Res), share cross-file references and their dependencies, and deduplicate equivalent referenced object models and inline request/response roots without losing schema descriptions. Root-only description differences retain documented aliases; differing field-level metadata stays separate. Regenerate API files after upgrade; direct imports of formerly shared, single-file types may need to move to their API namespace.
+- 8886e82: 远程 Swagger/OpenAPI 生成 API 时自动将原始 JSON 保存为输出目录中的 `swagger.json`；存在外部引用时额外保存可离线复现的 `swagger.bundle.json`。生成过程先解析和暂存，下载、解析、接口生成、格式化或快照写入失败时保留或恢复旧产物。本地 Swagger 输入不重复保存，拒绝存在重叠的输出目录。
+
+### Patch Changes
+
+- f4122fe: Make API generation safe and automation-friendly: fail on partial generation or output collisions, preserve user files, track generated files, generate HEAD/OPTIONS, expose non-interactive selection and check/preview flags, and configure root remote document authentication.
+- 70ffdc6: Fix shared type imports and nested JSON pointer references, retain direct request and response model references, and support omitted input for optional mixed query/body mappings.
+
 ## 3.0.0
 
 ### Major Changes

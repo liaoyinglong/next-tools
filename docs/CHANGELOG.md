@@ -1,5 +1,13 @@
 # docs
 
+## 0.2.21
+
+### Patch Changes
+
+- Updated dependencies [64deb67]
+- Updated dependencies [b1495e2]
+  - @dune2/tools@2.0.2
+
 ## 0.2.20
 
 ### Patch Changes

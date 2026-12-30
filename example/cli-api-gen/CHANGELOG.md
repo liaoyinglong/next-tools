@@ -1,5 +1,19 @@
 # cli-api-gen
 
+## 1.0.29
+
+### Patch Changes
+
+- Updated dependencies [f4122fe]
+- Updated dependencies [8dd91c8]
+- Updated dependencies [64deb67]
+- Updated dependencies [70ffdc6]
+- Updated dependencies [b1495e2]
+- Updated dependencies [8ad66a2]
+- Updated dependencies [8886e82]
+  - @dune2/cli@3.1.0
+  - @dune2/tools@2.0.2
+
 ## 1.0.28
 
 ### Patch Changes

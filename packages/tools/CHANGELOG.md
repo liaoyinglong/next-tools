@@ -1,5 +1,14 @@
 # @dune2/tools
 
+## 2.0.2
+
+### Patch Changes
+
+- 64deb67: - `@dune2/tools`: 移除 `Numbro` 中未使用的私有方法 `getPrefixSign`，并升级运行时依赖（`js-cookie`、`store2`）。
+  - `@dune2/vite`: 升级运行时依赖（`@ast-grep/napi`、`magic-string`）并更新文档。
+  - `@dune2/babel`: 升级运行时依赖（`@babel/types`）。
+- b1495e2: Fix stale StorageHelper writes and synchronize subscriptions for shared keys. Require request inputs when the declared request type has required fields; preserve optional/no-input requests and dependent queries with explicitly controlled enabled flags. Avoid reading custom cache keys as request inputs and preserve subclass request overrides for default queries and mutations.
+
 ## 2.0.1
 
 ### Patch Changes
